@@ -1,6 +1,8 @@
 package com.alef.wakecall
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 
 object Prefs {
     private fun p(c: Context) = c.getSharedPreferences("wakecall", Context.MODE_PRIVATE)
@@ -34,8 +36,47 @@ object Prefs {
     fun lang(c: Context) = p(c).getString("lang", "en-US") ?: "en-US"
     fun setLang(c: Context, v: String) = p(c).edit().putString("lang", v).putString("voice", "").apply()
 
-    fun context(c: Context) = p(c).getString("context", DEFAULT_CONTEXT) ?: DEFAULT_CONTEXT
-    fun setContext(c: Context, v: String) = p(c).edit().putString("context", v.trim()).apply()
+    // ---- responsibilities: a list Claude keeps up to date (migrated from the old free-text field) ----
+    fun respList(c: Context): MutableList<String> {
+        val raw = p(c).getString("resp", null)
+        if (raw == null) {
+            val legacy = (p(c).getString("context", DEFAULT_CONTEXT) ?: DEFAULT_CONTEXT)
+                .lines().map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("(Edit") }
+            setResp(c, legacy)
+            return legacy.toMutableList()
+        }
+        return try {
+            val a = JSONArray(raw); (0 until a.length()).map { a.getString(it) }.toMutableList()
+        } catch (_: Exception) { mutableListOf() }
+    }
+    fun setResp(c: Context, l: List<String>) =
+        p(c).edit().putString("resp", JSONArray(l.map { it.trim() }.filter { it.isNotBlank() }.take(25)).toString()).apply()
+    fun context(c: Context) = respList(c).joinToString("\n")
+    fun setContext(c: Context, v: String) = setResp(c, v.lines())
+
+    // ---- Claude's change log (for undo), plan, and planned calls ----
+    fun changes(c: Context): JSONArray = try { JSONArray(p(c).getString("changes", "[]")) } catch (_: Exception) { JSONArray() }
+    fun setChanges(c: Context, a: JSONArray) {
+        val trimmed = JSONArray()
+        val start = maxOf(0, a.length() - 30)
+        for (i in start until a.length()) trimmed.put(a.get(i))
+        p(c).edit().putString("changes", trimmed.toString()).apply()
+    }
+    fun plan(c: Context) = p(c).getString("plan", "") ?: ""
+    fun setPlan(c: Context, v: String) = p(c).edit().putString("plan", v.trim().take(600)).apply()
+    fun plannedEnabled(c: Context) = p(c).getBoolean("plannedEnabled", true)
+    fun setPlannedEnabled(c: Context, v: Boolean) = p(c).edit().putBoolean("plannedEnabled", v).apply()
+    fun plannedCalls(c: Context): List<Pair<Long, String>> = try {
+        val a = JSONArray(p(c).getString("planned", "[]"))
+        (0 until a.length()).map { val o = a.getJSONObject(it); o.getLong("at") to o.optString("why") }.sortedBy { it.first }
+    } catch (_: Exception) { emptyList() }
+    fun setPlannedCalls(c: Context, l: List<Pair<Long, String>>) {
+        val a = JSONArray()
+        l.sortedBy { it.first }.take(4).forEach { a.put(JSONObject().put("at", it.first).put("why", it.second)) }
+        p(c).edit().putString("planned", a.toString()).apply()
+    }
+    fun currentReason(c: Context) = p(c).getString("currentReason", "") ?: ""
+    fun setCurrentReason(c: Context, v: String) = p(c).edit().putString("currentReason", v).apply()
 
     fun voiceInterrupt(c: Context) = p(c).getBoolean("voiceInterrupt", true)
     fun setVoiceInterrupt(c: Context, on: Boolean) = p(c).edit().putBoolean("voiceInterrupt", on).apply()

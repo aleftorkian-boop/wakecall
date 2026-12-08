@@ -11,8 +11,10 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Claude as the behind-the-scenes manager: never on the call.
- * Before a call it writes a brief for the voice agent; after the call it reviews the transcript,
- * updates the task list and notes, and decides when the next check-in is useful.
+ * Before a call: writes the brief for the voice agent.
+ * After a call: keeps his responsibilities up to date (with an undo log), updates tasks,
+ * writes a short plan and schedules the next calls with a reason.
+ * Kept token-light: compact context, capped lists, short outputs.
  */
 object Manager {
 
@@ -27,10 +29,7 @@ object Manager {
         val app = c.applicationContext
         val p = Pending(mode, System.currentTimeMillis())
         pending = p
-        Thread {
-            p.brief = makeBrief(app, mode)
-            p.latch.countDown()
-        }.start()
+        Thread { p.brief = makeBrief(app, mode); p.latch.countDown() }.start()
     }
 
     /** Blocking (max ~12 s). Always returns a usable brief. */
@@ -41,48 +40,75 @@ object Manager {
         }
         try { p!!.latch.await(12, TimeUnit.SECONDS) } catch (_: Exception) { }
         pending = null
-        return p?.brief ?: fallbackBrief(mode)
+        return p?.brief ?: fallbackBrief(c, mode)
     }
 
-    private fun now() = SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.US).format(Date())
+    private val fmt get() = SimpleDateFormat("EEE d MMM, HH:mm", Locale.US)
+    private fun now() = fmt.format(Date())
 
-    private fun modeName(mode: String) = when (mode) {
+    fun modeName(c: Context, mode: String) = when (mode) {
         Scheduler.MODE_WAKE -> "WAKE-UP CALL (he is probably still in bed)"
-        Scheduler.MODE_CHECK -> "RANDOM CHECK-IN that the app started"
-        else -> "HE CALLED the app himself"
+        Scheduler.MODE_PLANNED -> "PLANNED CHECK-IN you scheduled. Reason: ${Prefs.currentReason(c).ifBlank { "follow-up" }}"
+        Scheduler.MODE_CHECK -> "RANDOM CHECK-IN"
+        else -> "HE CALLED himself"
     }
 
-    private fun contextPacket(c: Context, mode: String) = """
-Current time: ${now()}
-Call type: ${modeName(mode)}
+    // ---------- compact context ----------
 
-His responsibilities (written by him):
-${Prefs.context(c)}
+    private fun numberedResp(c: Context) =
+        Prefs.respList(c).mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n").ifBlank { "(none)" }
 
-Tasks you are tracking (from earlier calls):
-${tasksText(c).ifBlank { "(none yet)" }}
+    private fun openTasks(c: Context): String = try {
+        val a = JSONArray(Prefs.tasks(c))
+        (0 until a.length()).map { a.getJSONObject(it) }
+            .filter { it.optString("status") != "done" }
+            .joinToString("\n") { t -> "- ${t.optString("task")}" + (t.optString("due").takeIf { it.isNotBlank() }?.let { " (due $it)" } ?: "") }
+            .ifBlank { "(none)" }
+    } catch (_: Exception) { "(none)" }
 
-Notes from earlier calls (oldest first):
-${Prefs.notes(c).ifBlank { "(none yet)" }}
+    private fun upcoming(c: Context) = Prefs.plannedCalls(c)
+        .joinToString("\n") { "- ${fmt.format(Date(it.first))}: ${it.second}" }.ifBlank { "(none)" }
+
+    private fun recentNotes(c: Context) = Prefs.notes(c).lines().filter { it.isNotBlank() }.takeLast(4).joinToString("\n").ifBlank { "(none)" }
+
+    private fun recentlyUndone(c: Context): String {
+        val a = Prefs.changes(c)
+        val out = mutableListOf<String>()
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            if (o.optBoolean("undone")) out.add("${o.optString("k")}: ${o.optString("a")}${o.optString("b").takeIf { it.isNotBlank() }?.let { " → $it" } ?: ""}")
+        }
+        return out.takeLast(5).joinToString("\n").ifBlank { "(none)" }
+    }
+
+    private fun packet(c: Context, mode: String) = """
+Now: ${now()}. Call: ${modeName(c, mode)}
+Allowed call hours: ${Prefs.checkStart(c)}:00-${Prefs.checkEnd(c)}:00
+RESPONSIBILITIES:
+${numberedResp(c)}
+OPEN TASKS:
+${openTasks(c)}
+PLAN: ${Prefs.plan(c).ifBlank { "(none)" }}
+PLANNED CALLS:
+${upcoming(c)}
+LAST NOTES:
+${recentNotes(c)}
 """.trim()
+
+    // ---------- before the call ----------
 
     private fun makeBrief(c: Context, mode: String): String? {
-        val system = """
-You are Claude, working behind the scenes as Alef's accountability manager. Alef (Amirhossein) is a 3rd-year medical student in Ankara with several side projects.
-A separate voice agent will talk to him on the phone in a moment; you never speak to him directly. Write that agent's brief:
-1. The goal of this call in one line.
-2. The 1-3 specific things to raise, in order — use his real tasks and quote what he promised and when.
-3. What counts as a good outcome, and when to end the call.
-4. Tone (direct, warm, a bit of dry sarcasm; harder push if he keeps postponing).
-If he called himself, say: follow his lead, and list context the agent can use if relevant.
-Plain text, no markdown, max 170 words.
-""".trim()
-        val r = Claude.chat(c, system, listOf("user" to contextPacket(c, mode)), 450)
+        val system = "You are Claude, Alef's behind-the-scenes accountability manager (he's a 3rd-year med student in Ankara). " +
+            "A voice agent will talk to him now; you never speak to him. Write its brief: goal (1 line); 1-3 concrete things to raise, " +
+            "quoting what he promised; when to end; tone (direct, dry humour, push harder if he keeps postponing). " +
+            "Wake-up call: get him up, then ask what today looks like. If he called himself: follow his lead. Plain text, max 120 words."
+        val r = Claude.chat(c, system, listOf("user" to packet(c, mode)), 300)
         return if (r.startsWith("[ERROR]") || r.isBlank()) null else r
     }
 
-    private fun fallbackBrief(mode: String) = when (mode) {
-        Scheduler.MODE_WAKE -> "Goal: get him out of bed. Make him sit up, ask what his first task today is, don't accept mumbling. End once he's clearly awake and has named a task."
+    private fun fallbackBrief(c: Context, mode: String) = when (mode) {
+        Scheduler.MODE_WAKE -> "Goal: get him out of bed. Make him sit up, ask what's on today, don't accept mumbling. End once he's clearly awake and has said his first task."
+        Scheduler.MODE_PLANNED -> "Goal: ${Prefs.currentReason(c).ifBlank { "follow up on his tasks" }}. Get a clear status and the next step with a time, then end."
         Scheduler.MODE_CHECK -> "Goal: quick check-in. Ask about one of his responsibilities, get a concrete next step with a time, then end."
         else -> "He called you. Follow his lead and help with whatever he wants."
     }
@@ -90,18 +116,19 @@ Plain text, no markdown, max 170 words.
     /** System instruction for the Gemini voice agent. */
     fun voiceInstructions(c: Context, mode: String, brief: String) = """
 You are the voice of WakeCall, a phone accountability partner for Alef (Amirhossein), a 3rd-year medical student in Ankara.
-Talk like a sharp, warm friend on a phone call: short natural turns (1-3 sentences), direct, sometimes dryly sarcastic. No lists, no motivational fluff, no reading out instructions.
+Talk like a sharp, warm friend on a phone call: short natural turns (1-3 sentences), direct, sometimes dryly sarcastic. No lists, no motivational fluff, never read instructions aloud.
 Speak ${langName(Prefs.lang(c))} by default; if he switches to Persian, Turkish or English, switch with him.
-Current time: ${now()}. Call type: ${modeName(mode)}.
+Now: ${now()}. Call type: ${modeName(c, mode)}.
 
 Brief from your manager (Claude) — follow it:
 $brief
 
-His responsibilities, for reference:
+His responsibilities:
 ${Prefs.context(c)}
 
 Rules:
 - Start talking as soon as the call connects.
+- Make sure you learn what he's working on next and roughly when, so the manager can plan follow-ups.
 - If he asks something that needs careful thinking, planning or facts you aren't sure of, call ask_manager, then give the answer in your own words.
 - When the goal is reached or he clearly wants to go, say a short goodbye and then call end_call.
 - On a wake-up call, keep him talking until he is clearly awake.
@@ -116,35 +143,119 @@ Rules:
     /** Blocking: answer a hard question for the voice agent mid-call. */
     fun answer(c: Context, question: String, transcript: String): String {
         val system = "You are Claude, Alef's behind-the-scenes manager. The voice agent on his call needs your answer. " +
-            "Answer the question accurately in at most 4 short spoken sentences, no markdown.\n\n" + contextPacket(c, Scheduler.MODE_CALL)
-        val r = Claude.chat(c, system, listOf("user" to "Call so far:\n$transcript\n\nQuestion: $question"), 350)
+            "Answer accurately in at most 4 short spoken sentences, no markdown.\n\n" + packet(c, Scheduler.MODE_CALL)
+        val r = Claude.chat(c, system, listOf("user" to "Call so far:\n${transcript.takeLast(3000)}\n\nQuestion: $question"), 300)
         return if (r.startsWith("[ERROR]")) "I couldn't reach the manager right now." else r
     }
 
-    /** Blocking: review the finished call, update tasks + notes, maybe schedule the next check-in. */
+    // ---------- after the call ----------
+
+    /** Blocking: review the call, update responsibilities/tasks/plan, schedule next calls. */
     fun review(c: Context, mode: String, transcript: String) {
         if (transcript.isBlank()) return
         val system = """
-You are Claude, Alef's behind-the-scenes accountability manager. Review this finished phone call (his words come from speech recognition and may contain errors).
-Return ONLY a JSON object:
-{"note": "one line starting with today's date: what he reported or committed to",
- "tasks": [{"task": "...", "due": "date/time or empty", "status": "open" or "done"}],
- "next_checkin_in_hours": number or null}
-"tasks" must be the FULL updated list: keep still-relevant tasks from the current list, mark finished ones done, add new commitments. Max 12, drop old done ones.
-Set next_checkin_in_hours only if a follow-up at a specific time would clearly help (e.g. shortly before something he said is due); otherwise null.
+You are Claude, Alef's behind-the-scenes accountability manager. Review the finished call (his words come from speech recognition and may be garbled) and update his system.
+Return ONLY compact JSON:
+{"note":"one line, start with date: what he reported/committed",
+ "add":["new responsibility"], "remove":[number], "edit":[{"i":number,"to":"new text"}],
+ "tasks":[{"t":"task","due":"when or empty","done":false}],
+ "plan":"2-4 short lines: what he's doing next / today / this week",
+ "calls":[{"in_h":hours_from_now,"why":"short reason"}]}
+Rules:
+- Responsibilities = ongoing areas of his life (numbered list). Only add/remove/edit when he clearly said so (started, finished, dropped, changed). If unsure, leave it. Don't re-do anything he recently undid.
+- tasks = the FULL updated list of concrete to-dos (max 10); mark done ones done:true, drop old done ones.
+- calls = the FULL list of follow-up calls worth making (max 3, 0.25-72 h ahead), e.g. shortly before something is due, or an evening review. Wake-up call: plan today's check-ins. Empty list if none needed.
+- Keep every string short.
 """.trim()
-        val user = contextPacket(c, mode) + "\n\nCall transcript:\n" + transcript
-        val r = Claude.chat(c, system, listOf("user" to user), 900)
+        val user = packet(c, mode) + "\nRECENTLY UNDONE BY HIM:\n" + recentlyUndone(c) +
+            "\nTRANSCRIPT:\n" + transcript.takeLast(6000)
+        val r = Claude.chat(c, system, listOf("user" to user), 700)
         if (r.startsWith("[ERROR]")) return
-        try {
-            val json = JSONObject(r.substring(r.indexOf('{'), r.lastIndexOf('}') + 1))
-            json.optString("note").takeIf { it.isNotBlank() }?.let { Prefs.addNote(c, it) }
-            json.optJSONArray("tasks")?.let { Prefs.setTasks(c, it.toString()) }
-            val h = json.optDouble("next_checkin_in_hours", Double.NaN)
-            if (!h.isNaN() && h > 0 && Prefs.checkEnabled(c)) {
-                Scheduler.scheduleCheckAt(c, System.currentTimeMillis() + (h * 3_600_000).toLong())
+        val json = try { JSONObject(r.substring(r.indexOf('{'), r.lastIndexOf('}') + 1)) } catch (_: Exception) { return }
+
+        json.optString("note").takeIf { it.isNotBlank() }?.let { Prefs.addNote(c, it) }
+        applyResp(c, json)
+        json.optJSONArray("tasks")?.let { a ->
+            val out = JSONArray()
+            for (i in 0 until minOf(a.length(), 10)) {
+                val t = a.optJSONObject(i) ?: continue
+                out.put(JSONObject().put("task", t.optString("t")).put("due", t.optString("due"))
+                    .put("status", if (t.optBoolean("done")) "done" else "open"))
             }
-        } catch (_: Exception) { }
+            Prefs.setTasks(c, out.toString())
+        }
+        json.optString("plan").takeIf { it.isNotBlank() }?.let { Prefs.setPlan(c, it) }
+        json.optJSONArray("calls")?.let { a ->
+            val now = System.currentTimeMillis()
+            val calls = (0 until minOf(a.length(), 3)).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                val h = o.optDouble("in_h", Double.NaN)
+                if (h.isNaN()) null
+                else Scheduler.clampToWindow(c, now + (h.coerceIn(0.25, 72.0) * 3_600_000).toLong()) to o.optString("why").take(80)
+            }
+            Prefs.setPlannedCalls(c, calls)
+            Scheduler.schedulePlanned(c)
+        }
+    }
+
+    private fun applyResp(c: Context, json: JSONObject) {
+        val list = Prefs.respList(c)
+        val log = Prefs.changes(c)
+        val t = System.currentTimeMillis()
+        val original = list.toList()
+        // edits (by original number)
+        json.optJSONArray("edit")?.let { a ->
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val idx = o.optInt("i", 0) - 1
+                val to = o.optString("to").trim()
+                if (idx in original.indices && to.isNotBlank() && to != original[idx]) {
+                    val pos = list.indexOf(original[idx])
+                    if (pos >= 0) {
+                        list[pos] = to
+                        log.put(JSONObject().put("t", t).put("k", "edit").put("a", original[idx]).put("b", to))
+                    }
+                }
+            }
+        }
+        // removals (by original number)
+        json.optJSONArray("remove")?.let { a ->
+            for (i in 0 until a.length()) {
+                val idx = a.optInt(i, 0) - 1
+                if (idx in original.indices && list.remove(original[idx])) {
+                    log.put(JSONObject().put("t", t).put("k", "remove").put("a", original[idx]))
+                }
+            }
+        }
+        // additions
+        json.optJSONArray("add")?.let { a ->
+            for (i in 0 until a.length()) {
+                val s = a.optString(i).trim()
+                if (s.isNotBlank() && list.none { it.equals(s, ignoreCase = true) } && list.size < 25) {
+                    list.add(s)
+                    log.put(JSONObject().put("t", t).put("k", "add").put("a", s))
+                }
+            }
+        }
+        Prefs.setResp(c, list)
+        Prefs.setChanges(c, log)
+    }
+
+    /** Undo one of Claude's changes (index into the change log). */
+    fun undo(c: Context, index: Int) {
+        val log = Prefs.changes(c)
+        val o = log.optJSONObject(index) ?: return
+        if (o.optBoolean("undone")) return
+        val list = Prefs.respList(c)
+        val a = o.optString("a"); val b = o.optString("b")
+        when (o.optString("k")) {
+            "add" -> list.remove(a)
+            "remove" -> if (list.none { it == a }) list.add(a)
+            "edit" -> { val pos = list.indexOf(b); if (pos >= 0) list[pos] = a else list.add(a) }
+        }
+        o.put("undone", true)
+        Prefs.setResp(c, list)
+        Prefs.setChanges(c, log)
     }
 
     fun tasksText(c: Context): String = try {

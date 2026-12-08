@@ -58,7 +58,7 @@ object Claude {
                 "question, or what the first thing on today's plan is). Do not accept mumbles or 'yeah yeah'. " +
                 "If he goes silent, escalate: louder words, shorter sentences, mild sarcasm, remind him what he'll miss. " +
                 "Only once he is clearly awake and has said his first task, give a one-sentence rundown of the day and end the call."
-            Scheduler.MODE_CHECK ->
+            Scheduler.MODE_CHECK, Scheduler.MODE_PLANNED ->
                 "RANDOM CHECK-IN that you started. Ask about one or two concrete responsibilities from the list " +
                 "(vary them; use the notes from earlier calls to follow up on what he promised). Get a specific answer " +
                 "and one concrete next step with a time. Keep the whole call under about two minutes, then end it."

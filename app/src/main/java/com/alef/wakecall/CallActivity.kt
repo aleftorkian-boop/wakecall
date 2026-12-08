@@ -459,16 +459,8 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         if (spoken.size < 2) return
         val transcript = spoken.joinToString("\n") { (if (it.first == "user") "Alef" else "Claude") + ": " + it.second }
         val app = applicationContext
-        Thread {
-            val s = Claude.chat(
-                app,
-                "From this phone-call transcript, write ONE line (max 25 words) starting with today's date, " +
-                    "recording what Alef reported or committed to (tasks, deadlines, promises). " +
-                    "If there is nothing worth remembering, reply exactly NONE.",
-                listOf("user" to transcript), 100
-            )
-            if (!s.startsWith("[ERROR]") && !s.contains("NONE")) Prefs.addNote(app, s.trim())
-        }.start()
+        val m = mode
+        Thread { Manager.review(app, m, transcript) }.start()
     }
 
     @Deprecated("Deprecated in Java")

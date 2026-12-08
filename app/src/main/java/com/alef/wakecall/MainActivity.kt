@@ -67,11 +67,36 @@ class MainActivity : Activity() {
 
     // ---------- screen ----------
 
+    private var settingsOpen = false
+    private val timeFmt get() = SimpleDateFormat("EEE HH:mm", Locale.US)
+
     private fun render() {
         content.removeAllViews()
+        if (settingsOpen) renderSettings() else renderHome()
+    }
 
-        content.addView(text("WakeCall", 30f, fg, bold = true))
-        content.addView(text(statusLine(), 14f, sub).apply { setPadding(0, dp(4), 0, dp(22)) })
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (settingsOpen) { settingsOpen = false; render() } else super.onBackPressed()
+    }
+
+    private fun topBar(title: String, icon: String, onIcon: () -> Unit) {
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text(title, 30f, fg, bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(text(icon, 24f, sub).apply {
+                setPadding(dp(14), dp(6), dp(4), dp(6))
+                setOnClickListener { onIcon() }
+            })
+        })
+    }
+
+    // ---------- home ----------
+
+    private fun renderHome() {
+        topBar("WakeCall", "⚙") { settingsOpen = true; render() }
+        content.addView(text(nextCallLine(), 14f, sub).apply { setPadding(0, dp(2), 0, dp(20)) })
 
         content.addView(TextView(this).apply {
             text = "📞   Call Claude"
@@ -80,58 +105,170 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             background = rounded(green, 32)
-            setOnClickListener {
-                if (Prefs.apiKey(this@MainActivity).isBlank()) { editApiKey(); return@setOnClickListener }
-                if (Prefs.geminiKey(this@MainActivity).isNotBlank()) {
-                    Manager.prefetch(this@MainActivity, Scheduler.MODE_CALL)
-                    startActivity(Intent(this@MainActivity, LiveCallActivity::class.java).putExtra("mode", Scheduler.MODE_CALL))
-                } else {
-                    startActivity(Intent(this@MainActivity, CallActivity::class.java).putExtra("mode", Scheduler.MODE_CALL))
-                }
-            }
+            setOnClickListener { callNow() }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)))
 
         if (needsSetup()) setupCard()
 
-        // Wake-up
+        // Upcoming calls
+        val upcoming = upcomingCalls()
+        cardOf(*(listOf<View>(section("Coming up")) + if (upcoming.isEmpty())
+            listOf(note("Nothing planned. Claude plans calls after each conversation; turn on the wake-up call in ⚙."))
+        else upcoming.map { (t, why) -> row(timeFmt.format(Date(t)), why) {} }).toTypedArray())
+
+        // Plan
+        Prefs.plan(this).takeIf { it.isNotBlank() }?.let {
+            cardOf(section("Claude's plan"), note(it))
+        }
+
+        // Tasks
+        val tasks = openTaskList()
+        cardOf(*(listOf<View>(section("Tasks")) + if (tasks.isEmpty())
+            listOf(note("No open tasks. Claude adds them from your calls."))
+        else tasks.map { (i, label) -> row(label, "done ✓") { markTaskDone(i) } }).toTypedArray())
+
+        // Responsibilities
+        val resp = Prefs.respList(this)
+        val respRows = mutableListOf<View>(section("Responsibilities", "+ Add") { editResp(-1) })
+        resp.forEachIndexed { i, r -> respRows.add(row(r, "›") { editResp(i) }) }
+        if (resp.isEmpty()) respRows.add(note("Empty. Tell Claude on a call, or tap + Add."))
+        cardOf(*respRows.toTypedArray())
+
+        // Claude's changes (undo)
+        val log = Prefs.changes(this)
+        if (log.length() > 0) {
+            val rows = mutableListOf<View>(section("Changes by Claude"))
+            for (i in log.length() - 1 downTo maxOf(0, log.length() - 6)) {
+                val o = log.getJSONObject(i)
+                val label = when (o.optString("k")) {
+                    "add" -> "+ ${o.optString("a")}"
+                    "remove" -> "− ${o.optString("a")}"
+                    else -> "✎ ${o.optString("b")}"
+                }
+                if (o.optBoolean("undone")) rows.add(row(label, "undone") {})
+                else rows.add(row(label, "Undo") { confirmUndo(i, label) })
+            }
+            cardOf(*rows.toTypedArray())
+        }
+
+        cardOf(row("Call notes", notesSummary()) { showNotes() })
+    }
+
+    private fun callNow() {
+        if (Prefs.apiKey(this).isBlank()) { editApiKey(); return }
+        if (Prefs.geminiKey(this).isNotBlank()) {
+            Manager.prefetch(this, Scheduler.MODE_CALL)
+            startActivity(Intent(this, LiveCallActivity::class.java).putExtra("mode", Scheduler.MODE_CALL))
+        } else {
+            startActivity(Intent(this, CallActivity::class.java).putExtra("mode", Scheduler.MODE_CALL))
+        }
+    }
+
+    private fun nextWake(): Long? {
+        if (!Prefs.wakeEnabled(this)) return null
+        val t = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, Prefs.wakeHour(this@MainActivity))
+            set(java.util.Calendar.MINUTE, Prefs.wakeMin(this@MainActivity))
+            set(java.util.Calendar.SECOND, 0)
+            if (timeInMillis < System.currentTimeMillis()) add(java.util.Calendar.DAY_OF_YEAR, 1)
+        }
+        return t.timeInMillis
+    }
+
+    private fun upcomingCalls(): List<Pair<Long, String>> {
+        val l = mutableListOf<Pair<Long, String>>()
+        nextWake()?.let { l.add(it to "Wake-up call") }
+        if (Prefs.plannedEnabled(this)) {
+            val now = System.currentTimeMillis()
+            l.addAll(Prefs.plannedCalls(this).filter { it.first > now }.map { it.first to it.second.ifBlank { "Check-in" } })
+        }
+        return l.sortedBy { it.first }.take(4)
+    }
+
+    private fun nextCallLine(): String {
+        val n = upcomingCalls().firstOrNull()
+        val random = if (Prefs.checkEnabled(this)) " · surprise check-ins on" else ""
+        return if (n == null) "No calls planned$random" else "Next: ${timeFmt.format(Date(n.first))} — ${n.second}$random"
+    }
+
+    private fun openTaskList(): List<Pair<Int, String>> = try {
+        val a = org.json.JSONArray(Prefs.tasks(this))
+        (0 until a.length()).map { it to a.getJSONObject(it) }
+            .filter { it.second.optString("status") != "done" }
+            .map { (i, t) -> i to (t.optString("task") + (t.optString("due").takeIf { d -> d.isNotBlank() }?.let { d -> " · $d" } ?: "")) }
+    } catch (_: Exception) { emptyList() }
+
+    private fun markTaskDone(i: Int) {
+        try {
+            val a = org.json.JSONArray(Prefs.tasks(this))
+            a.getJSONObject(i).put("status", "done")
+            Prefs.setTasks(this, a.toString())
+        } catch (_: Exception) { }
+        render()
+    }
+
+    private fun editResp(index: Int) {
+        val list = Prefs.respList(this)
+        val et = field(if (index >= 0) list[index] else "", "e.g. MED321 project with Yasamin",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        val b = AlertDialog.Builder(this).setTitle(if (index >= 0) "Responsibility" else "Add responsibility")
+            .setView(dialogBox(et))
+            .setPositiveButton("Save") { _, _ ->
+                val v = et.text.toString().trim()
+                if (v.isNotBlank()) { if (index >= 0) list[index] = v else list.add(v); Prefs.setResp(this, list) }
+                render()
+            }
+            .setNeutralButton("Cancel", null)
+        if (index >= 0) b.setNegativeButton("Delete") { _, _ -> list.removeAt(index); Prefs.setResp(this, list); render() }
+        b.show()
+    }
+
+    private fun confirmUndo(i: Int, label: String) {
+        AlertDialog.Builder(this).setTitle("Undo this change?").setMessage(label)
+            .setPositiveButton("Undo") { _, _ -> Manager.undo(this, i); render() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    // ---------- settings ----------
+
+    private fun renderSettings() {
+        topBar("Settings", "✕") { settingsOpen = false; render() }
+        content.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
+
         cardOf(
-            switchRow("Wake-up call", "Claude talks first until you're up", Prefs.wakeEnabled(this)) { on ->
+            switchRow("Wake-up call", "Talks first until you're up, then plans your day", Prefs.wakeEnabled(this)) { on ->
                 Prefs.setWakeEnabled(this, on); Scheduler.cancelSnooze(this); reschedule()
             },
             row("Time", "%02d:%02d".format(Prefs.wakeHour(this), Prefs.wakeMin(this))) {
-                TimePickerDialog(this, { _, h, m ->
-                    Prefs.setWakeTime(this, h, m); reschedule()
-                }, Prefs.wakeHour(this), Prefs.wakeMin(this), true).show()
+                TimePickerDialog(this, { _, h, m -> Prefs.setWakeTime(this, h, m); reschedule() },
+                    Prefs.wakeHour(this), Prefs.wakeMin(this), true).show()
             }
         )
 
-        // Check-ins
         cardOf(
-            switchRow("Random check-ins", "Surprise calls about your responsibilities", Prefs.checkEnabled(this)) { on ->
+            switchRow("Calls planned by Claude", "Follow-ups at the right time, with a reason", Prefs.plannedEnabled(this)) { on ->
+                Prefs.setPlannedEnabled(this, on); reschedule()
+            },
+            switchRow("Random surprise check-ins", "Extra calls at unpredictable times", Prefs.checkEnabled(this)) { on ->
                 Prefs.setCheckEnabled(this, on); reschedule()
             },
-            row("When", "${Prefs.checksPerDay(this)}× a day, %02d:00–%02d:00".format(Prefs.checkStart(this), Prefs.checkEnd(this))) {
+            row("Allowed hours", "%02d:00–%02d:00 · ${Prefs.checksPerDay(this)} random/day".format(Prefs.checkStart(this), Prefs.checkEnd(this))) {
                 editCheckWindow()
             }
         )
 
-        // Voice
         val langName = languages.firstOrNull { it.first == Prefs.lang(this) }?.second ?: Prefs.lang(this)
         cardOf(
             row("Live call voice", Prefs.geminiVoice(this)) { chooseGeminiVoice() },
-            row("Phone voice (backup)", Prefs.voice(this).ifBlank { "Best available" }.take(24)) { chooseVoice() },
+            row("Backup phone voice", prettyVoice(Prefs.voice(this))) { chooseVoice() },
             row("Language", langName) { chooseLanguage() },
             switchRow("Interrupt by talking", "Tapping the call screen always works", Prefs.voiceInterrupt(this)) { on ->
                 Prefs.setVoiceInterrupt(this, on)
             }
         )
 
-        // About you
         cardOf(
-            row("What Claude knows about you", Prefs.context(this).lines().firstOrNull()?.take(40) + "…") { editContext() },
-            row("Tasks Claude is tracking", tasksSummary()) { showTasks() },
-            row("Notes from calls", notesSummary()) { showNotes() },
-            row("API key", maskedKey()) { editApiKey() },
+            row("Claude API key", maskedKey()) { editApiKey() },
             row("Gemini key (live calls)", if (Prefs.geminiKey(this).isBlank()) "Not set" else "••••" + Prefs.geminiKey(this).takeLast(4)) { editGeminiKey() }
         )
 
@@ -145,19 +282,12 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun statusLine(): String {
-        val f = SimpleDateFormat("EEE HH:mm", Locale.US)
-        val parts = mutableListOf<String>()
-        if (Prefs.wakeEnabled(this)) {
-            val t = java.util.Calendar.getInstance().apply {
-                set(java.util.Calendar.HOUR_OF_DAY, Prefs.wakeHour(this@MainActivity))
-                set(java.util.Calendar.MINUTE, Prefs.wakeMin(this@MainActivity))
-                if (timeInMillis < System.currentTimeMillis()) add(java.util.Calendar.DAY_OF_YEAR, 1)
-            }
-            parts.add("Wake-up ${f.format(Date(t.timeInMillis))}")
-        }
-        if (Prefs.checkEnabled(this)) parts.add("check-ins on")
-        return if (parts.isEmpty()) "No calls scheduled" else parts.joinToString(" · ")
+    private fun prettyVoice(name: String): String {
+        if (name.isBlank()) return "Best available"
+        val parts = name.split("-")
+        val lang = try { Locale.forLanguageTag(parts.take(2).joinToString("-")).displayName } catch (_: Exception) { "" }
+        val online = if (name.contains("network")) " · online" else ""
+        return (lang.ifBlank { "Voice" } + online)
     }
 
     private fun reschedule() {
@@ -368,7 +498,7 @@ class MainActivity : Activity() {
             background = rounded(card, 20)
         }
         rows.forEachIndexed { i, r ->
-            if (i > 0 && r !is TextView) box.addView(View(this).apply { setBackgroundColor(line) },
+            if (i > 0 && r !is TextView && !(i == 1 && rows[0].tag == "section")) box.addView(View(this).apply { setBackgroundColor(line) },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply { setMargins(dp(16), 0, dp(16), 0) })
             box.addView(r)
         }
@@ -379,11 +509,34 @@ class MainActivity : Activity() {
     private fun row(title: String, value: String, onClick: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(16), dp(15), dp(16), dp(15))
+        setPadding(dp(16), dp(14), dp(16), dp(14))
         isClickable = true
         setOnClickListener { onClick() }
         addView(text(title, 16f, fg), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        addView(text("$value  ›", 14f, sub).apply { gravity = Gravity.END; maxLines = 1 })
+        if (value.isNotBlank()) addView(text(value, 14f, sub).apply {
+            gravity = Gravity.END
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = (resources.displayMetrics.widthPixels * 0.42).toInt()
+            setPadding(dp(12), 0, 0, 0)
+        })
+    }
+
+    private fun section(title: String, action: String? = null, onAction: (() -> Unit)? = null) = LinearLayout(this).apply {
+        tag = "section"
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(16), dp(14), dp(16), dp(2))
+        addView(text(title.uppercase(), 12f, sub, bold = true).apply { letterSpacing = 0.08f },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (action != null) addView(text(action, 14f, green, bold = true).apply {
+            setPadding(dp(12), dp(4), 0, dp(4)); setOnClickListener { onAction?.invoke() }
+        })
+    }
+
+    private fun note(t: String) = text(t, 15f, fg).apply {
+        setPadding(dp(16), dp(8), dp(16), dp(14))
+        setLineSpacing(0f, 1.15f)
     }
 
     private fun switchRow(title: String, subtitle: String, on: Boolean, onChange: (Boolean) -> Unit) =

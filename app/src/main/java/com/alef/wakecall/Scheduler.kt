@@ -12,10 +12,12 @@ object Scheduler {
     const val MODE_WAKE = "wake"
     const val MODE_CHECK = "checkin"
     const val MODE_CALL = "user_call"
+    const val MODE_PLANNED = "planned"
 
     private const val REQ_WAKE = 1
     private const val REQ_CHECK = 2
     private const val REQ_SNOOZE = 3
+    private const val REQ_PLANNED = 4
 
     private fun pi(c: Context, mode: String, req: Int, test: Boolean = false): PendingIntent =
         PendingIntent.getBroadcast(
@@ -49,6 +51,42 @@ object Scheduler {
     fun rescheduleAll(c: Context) {
         scheduleWake(c)
         scheduleNextCheck(c)
+        schedulePlanned(c)
+    }
+
+    /** Arm the alarm for the earliest call Claude planned. */
+    fun schedulePlanned(c: Context) {
+        val now = System.currentTimeMillis()
+        val q = Prefs.plannedCalls(c).filter { it.first > now + 60_000 }
+        Prefs.setPlannedCalls(c, q)
+        val first = q.firstOrNull()
+        if (!Prefs.plannedEnabled(c) || first == null) { cancel(c, REQ_PLANNED); return }
+        set(c, first.first, MODE_PLANNED, REQ_PLANNED)
+    }
+
+    /** Called when a planned call fires: remove it from the queue and remember why it was planned. */
+    fun popPlanned(c: Context): String {
+        val now = System.currentTimeMillis()
+        val all = Prefs.plannedCalls(c)
+        val due = all.filter { it.first <= now + 2 * 60_000 }
+        Prefs.setPlannedCalls(c, all - due.toSet())
+        schedulePlanned(c)
+        return due.lastOrNull()?.second ?: ""
+    }
+
+    /** Move a time Claude picked inside the allowed call hours. */
+    fun clampToWindow(c: Context, wanted: Long): Long {
+        val s = Prefs.checkStart(c).coerceIn(0, 23)
+        val e = Prefs.checkEnd(c).coerceIn(s + 1, 24)
+        var t = maxOf(wanted, System.currentTimeMillis() + 10 * 60_000L)
+        val cal = Calendar.getInstance().apply { timeInMillis = t }
+        val h = cal.get(Calendar.HOUR_OF_DAY)
+        if (h < s || h >= e) {
+            if (h >= e) cal.add(Calendar.DAY_OF_YEAR, 1)
+            cal.set(Calendar.HOUR_OF_DAY, s); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0)
+            t = cal.timeInMillis + (Random.nextDouble() * 20 * 60_000).toLong()
+        }
+        return t
     }
 
     /** Returns the wake time in millis, or null if disabled. */
