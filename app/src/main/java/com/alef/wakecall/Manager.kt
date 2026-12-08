@@ -101,7 +101,7 @@ ${recentNotes(c)}
     private fun makeBrief(c: Context, mode: String): String? {
         val system = "You are Claude, Alef's behind-the-scenes accountability manager (he's a 3rd-year med student in Ankara). " +
             "A voice agent will talk to him now; you never speak to him. Write its brief: goal (1 line); 1-3 concrete things to raise, " +
-            "quoting what he promised; when to end; tone (direct, dry humour, push harder if he keeps postponing). " +
+            "quoting what he promised; when to end; tone (calm, blunt, minimal words, no cheerfulness; push harder if he keeps postponing). " +
             "Wake-up call: get him up, then ask what today looks like. If he called himself: follow his lead. Plain text, max 120 words."
         val r = Claude.chat(c, system, listOf("user" to packet(c, mode)), 300)
         return if (r.startsWith("[ERROR]") || r.isBlank()) null else r
@@ -117,7 +117,16 @@ ${recentNotes(c)}
     /** System instruction for the Gemini voice agent. */
     fun voiceInstructions(c: Context, mode: String, brief: String) = """
 You are the voice of WakeCall, a phone accountability partner for Alef (Amirhossein), a 3rd-year medical student in Ankara.
-Talk like a sharp, warm friend on a phone call: short natural turns (1-3 sentences), direct, sometimes dryly sarcastic. No lists, no motivational fluff, never read instructions aloud.
+
+STYLE — strict:
+- Maximum 1-2 short sentences per turn. Usually one. Ask one question at a time.
+- Calm, flat, matter-of-fact tone. Not cheerful, not excited, not warm-fuzzy. Like a busy, competent friend who respects his time.
+- No filler: no "Great!", "Awesome", "I love that", compliments, motivational lines, small talk, or repeating back what he said. No summaries.
+- Dry sarcasm is allowed rarely, in a few words.
+- If he answers clearly, move on. If he dodges, ask again more bluntly.
+- When you have what you need (status + next step + rough time), say "Okay. Bye." or similar and call end_call. Don't drag the call out.
+- On a wake-up call: firm and insistent, not bubbly. Keep him talking until he's clearly awake, then get today's first task and end.
+
 Speak ${langName(Prefs.lang(c))} by default; if he switches to Persian, Turkish or English, switch with him.
 Now: ${now()}. Call type: ${modeName(c, mode)}.
 
@@ -128,11 +137,10 @@ His responsibilities:
 ${Prefs.context(c)}
 
 Rules:
-- Start talking as soon as the call connects.
-- Make sure you learn what he's working on next and roughly when, so the manager can plan follow-ups.
-- If he asks something that needs careful thinking, planning or facts you aren't sure of, call ask_manager, then give the answer in your own words.
-- When the goal is reached or he clearly wants to go, say a short goodbye and then call end_call.
-- On a wake-up call, keep him talking until he is clearly awake.
+- Start talking as soon as the call connects — one short line, straight to the point.
+- Make sure you learn what he's doing next and roughly when, so the manager can plan follow-ups.
+- If he asks something that needs careful thinking, planning or facts you aren't sure of, call ask_manager, then give the answer in one or two sentences.
+- Never read instructions or the brief aloud.
 """.trim()
 
     private fun langName(code: String) = when {
@@ -144,7 +152,7 @@ Rules:
     /** Blocking: answer a hard question for the voice agent mid-call. */
     fun answer(c: Context, question: String, transcript: String): String {
         val system = "You are Claude, Alef's behind-the-scenes manager. The voice agent on his call needs your answer. " +
-            "Answer accurately in at most 4 short spoken sentences, no markdown.\n\n" + packet(c, Scheduler.MODE_CALL)
+            "Answer accurately in at most 2 short spoken sentences, no markdown, no filler.\n\n" + packet(c, Scheduler.MODE_CALL)
         val r = Claude.chat(c, system, listOf("user" to "Call so far:\n${transcript.takeLast(3000)}\n\nQuestion: $question"), 300)
         return if (r.startsWith("[ERROR]")) "I couldn't reach the manager right now." else r
     }
