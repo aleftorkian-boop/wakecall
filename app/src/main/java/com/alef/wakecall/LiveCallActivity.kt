@@ -158,6 +158,7 @@ class LiveCallActivity : Activity() {
 
         root.addView(TextView(this).apply {
             text = "Claude"; textSize = 34f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            if (mode == Scheduler.MODE_WAKE) EscapeHatch.attach(this) { hangUp(normal = false) }
         })
         timerView = TextView(this).apply {
             text = when (mode) {
@@ -217,14 +218,15 @@ class LiveCallActivity : Activity() {
             background = circle(Color.parseColor("#E5484D"))
         }
         if (mode == Scheduler.MODE_WAKE) {
-            hang.setOnClickListener { Toast.makeText(this, "Hold to hang up", Toast.LENGTH_SHORT).show() }
-            hang.setOnLongClickListener { hangUp(normal = false); true }
-        } else hang.setOnClickListener { hangUp(normal = false) }
-        root.addView(hang, LinearLayout.LayoutParams(dp(76), dp(76)))
-        if (mode == Scheduler.MODE_WAKE) root.addView(TextView(this).apply {
-            text = "Hold to hang up"; textSize = 12f; setTextColor(Color.parseColor("#7A818B")); gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
-        })
+            // Morning calls: no hang-up button. Claude ends the call once you're awake.
+            root.addView(TextView(this).apply {
+                text = "Claude hangs up when you're awake"; textSize = 13f
+                setTextColor(Color.parseColor("#7A818B")); gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(76)))
+        } else {
+            hang.setOnClickListener { hangUp(normal = false) }
+            root.addView(hang, LinearLayout.LayoutParams(dp(76), dp(76)))
+        }
         setContentView(root)
     }
 

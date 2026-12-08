@@ -128,6 +128,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         }
         root.addView(TextView(this).apply {
             text = "Claude"; setTextColor(Color.WHITE); textSize = 34f; gravity = Gravity.CENTER
+            if (mode == Scheduler.MODE_WAKE) EscapeHatch.attach(this) { hangUp(byClaude = false) }
         })
         status = TextView(this).apply {
             text = "Connecting…"; setTextColor(Color.parseColor("#80CBC4")); textSize = 16f
@@ -152,6 +153,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         } else {
             hang.setOnClickListener { hangUp(byClaude = false) }
         }
+        if (mode == Scheduler.MODE_WAKE) hang.visibility = android.view.View.GONE
         root.addView(hang, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 170).apply { topMargin = 24 })
         setContentView(root)
         val tap = android.view.View.OnClickListener { if (speaking) interrupt() }
