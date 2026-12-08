@@ -85,7 +85,7 @@ object Manager {
     fun packet(c: Context, mode: String) = """
 Now: ${now()}. Call: ${modeName(c, mode)}
 Allowed call hours: ${Prefs.checkStart(c)}:00-${Prefs.checkEnd(c)}:00
-Daily wake-up: ${if (Prefs.wakeEnabled(c)) "on, %02d:%02d".format(Prefs.wakeHour(c), Prefs.wakeMin(c)) else "off"}
+Settings: ${Report.settingsSummary(c)}
 RESPONSIBILITIES:
 ${numberedResp(c)}
 OPEN TASKS:

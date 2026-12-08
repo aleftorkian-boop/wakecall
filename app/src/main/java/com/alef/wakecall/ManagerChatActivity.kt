@@ -184,11 +184,34 @@ class ManagerChatActivity : Activity() {
         if (at >= 0) {
             val parsed = Report.parse(reply)
             if (parsed != null) {
-                Report.apply(this, parsed)
-                note("✓ Updated — " + parsed.summary.replace("\n", " · ") + "  (undo responsibility changes on the home screen)")
+                if (Report.needsPermission(parsed)) askPermission(parsed)
+                else applyNow(parsed)
             }
         }
         scrollDown()
+    }
+
+    private fun applyNow(p: Report.Parsed) {
+        Report.apply(this, p)
+        note("✓ Updated — " + p.summary.replace("\n", " · "))
+        scrollDown()
+    }
+
+    /** Settings changes only with his OK; the rest of the update applies either way. */
+    private fun askPermission(p: Report.Parsed) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Manager wants to change")
+            .setMessage(p.summary)
+            .setCancelable(false)
+            .setPositiveButton("Allow") { _, _ -> applyNow(p) }
+            .setNegativeButton("Deny") { _, _ ->
+                val rest = Report.withoutSettings(p)
+                if (rest != null) applyNow(rest)
+                note("✗ Settings change declined")
+                save("assistant", "[He declined the settings change: ${p.summary.replace("\n", "; ")}]")
+                scrollDown()
+            }
+            .show()
     }
 
     private fun systemPrompt(c: android.content.Context): String {
@@ -209,6 +232,9 @@ Calls:
 - To ADD a call use "add_calls" (keeps existing calls). Give time as "in_min" (minutes from now) or "at":"yyyy-MM-dd HH:mm".
 - If HE asks to be called (any time, any reason, even "in 1 minute" or at night), always do it and set "asked":true. His own requests ignore the allowed hours.
 - Calls you suggest yourself must fall between ${Prefs.checkStart(c)}:00 and ${Prefs.checkEnd(c)}:00 and have "asked":false.
+- Settings: you may change any setting with a "settings" object; the app asks him to Allow/Deny first. Only include what changes:
+  "settings":{"wake_on":true,"wake_time":"HH:mm","planned_on":true,"random_on":true,"random_per_day":2,"hours":"10-22","voice":"Kore|Puck|Charon|Fenrir|Aoede|Zephyr|Orus|Leda","lang":"en|tr|fa","tone":"soft|balanced|strict","interrupt":true}
+  Only change settings when he asks or clearly agrees. You can never see or change API keys.
 - "Wake me up at X" (one time) = an add_calls entry with "type":"wake" and "asked":true. It rings as a real wake-up call.
 - "Wake me every day at X" / turning the daily wake-up on or off = "wake_daily":{"on":true,"time":"HH:mm"} (or {"on":false}).
 - To cancel or move calls, use "calls" with the FULL new list of upcoming calls (same format), which replaces the queue.

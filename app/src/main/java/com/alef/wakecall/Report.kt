@@ -77,9 +77,72 @@ object Report {
         json.optJSONObject("wake_daily")?.let {
             parts.add(if (it.optBoolean("on", true)) "Daily wake-up: ${it.optString("time")}" else "Daily wake-up: off")
         }
+        json.optJSONObject("settings")?.let { st -> settingsLines(st).forEach { parts.add(it) } }
         if (parts.isEmpty()) return null
         return Parsed(json, parts.joinToString("\n"))
     }
+
+    /** Settings / daily wake-up changes need his explicit permission. */
+    fun needsPermission(p: Parsed) = p.json.has("settings") || p.json.has("wake_daily")
+
+    fun withoutSettings(p: Parsed): Parsed? {
+        val j = JSONObject(p.json.toString()); j.remove("settings"); j.remove("wake_daily")
+        return parse(MARK + j.toString())
+    }
+
+    private val TONES = listOf("soft", "balanced", "strict")
+    private val LANGS = mapOf("en" to "en-US", "tr" to "tr-TR", "fa" to "fa-IR")
+
+    private fun settingsLines(st: JSONObject): List<String> {
+        val out = mutableListOf<String>()
+        if (st.has("wake_on")) out.add("Daily wake-up: " + if (st.optBoolean("wake_on")) "on" else "off")
+        if (st.has("wake_time")) out.add("Wake-up time: ${st.optString("wake_time")}")
+        if (st.has("planned_on")) out.add("Calls planned by Claude: " + if (st.optBoolean("planned_on")) "on" else "off")
+        if (st.has("random_on")) out.add("Random check-ins: " + if (st.optBoolean("random_on")) "on" else "off")
+        if (st.has("random_per_day")) out.add("Random check-ins per day: ${st.optInt("random_per_day")}")
+        if (st.has("hours")) out.add("Allowed hours: ${st.optString("hours")}")
+        if (st.has("voice")) out.add("Live call voice: ${st.optString("voice")}")
+        if (st.has("lang")) out.add("Language: ${st.optString("lang")}")
+        if (st.has("tone")) out.add("Tone: ${st.optString("tone")}")
+        if (st.has("interrupt")) out.add("Interrupt by talking: " + if (st.optBoolean("interrupt")) "on" else "off")
+        return out
+    }
+
+    private fun applySettings(c: Context, st: JSONObject) {
+        val time = Regex("(\\d{1,2}):(\\d{2})")
+        if (st.has("wake_on")) { Prefs.setWakeEnabled(c, st.optBoolean("wake_on")); Scheduler.cancelSnooze(c) }
+        time.find(st.optString("wake_time"))?.let { m ->
+            Prefs.setWakeTime(c, m.groupValues[1].toInt().coerceIn(0, 23), m.groupValues[2].toInt().coerceIn(0, 59))
+        }
+        if (st.has("planned_on")) Prefs.setPlannedEnabled(c, st.optBoolean("planned_on"))
+        if (st.has("random_on")) Prefs.setCheckEnabled(c, st.optBoolean("random_on"))
+        val hrs = Regex("(\\d{1,2})\\D+(\\d{1,2})").find(st.optString("hours"))
+        if (hrs != null || st.has("random_per_day")) {
+            Prefs.setCheckWindow(c,
+                hrs?.groupValues?.get(1)?.toInt() ?: Prefs.checkStart(c),
+                hrs?.groupValues?.get(2)?.toInt() ?: Prefs.checkEnd(c),
+                if (st.has("random_per_day")) st.optInt("random_per_day") else Prefs.checksPerDay(c))
+        }
+        st.optString("voice").takeIf { it.isNotBlank() }?.let { v ->
+            GeminiTts.VOICES.firstOrNull { it.equals(v, ignoreCase = true) }?.let { Prefs.setGeminiVoice(c, it) }
+        }
+        st.optString("lang").takeIf { it.isNotBlank() }?.let { l ->
+            LANGS[l.take(2).lowercase()]?.let { Prefs.setLang(c, it) }
+        }
+        st.optString("tone").takeIf { it.isNotBlank() }?.let { t ->
+            TONES.indexOf(t.lowercase()).takeIf { it >= 0 }?.let { Prefs.setTone(c, it) }
+        }
+        if (st.has("interrupt")) Prefs.setVoiceInterrupt(c, st.optBoolean("interrupt"))
+        Scheduler.rescheduleAll(c)
+    }
+
+    /** One line describing all current settings, for the manager. */
+    fun settingsSummary(c: Context): String =
+        "daily wake-up ${if (Prefs.wakeEnabled(c)) "on %02d:%02d".format(Prefs.wakeHour(c), Prefs.wakeMin(c)) else "off"}; " +
+        "planned calls ${if (Prefs.plannedEnabled(c)) "on" else "off"}; " +
+        "random check-ins ${if (Prefs.checkEnabled(c)) "on (${Prefs.checksPerDay(c)}/day)" else "off"}; " +
+        "allowed hours ${Prefs.checkStart(c)}-${Prefs.checkEnd(c)}; voice ${Prefs.geminiVoice(c)}; " +
+        "language ${Prefs.lang(c)}; tone ${TONES[Prefs.tone(c)]}; interrupt by talking ${if (Prefs.voiceInterrupt(c)) "on" else "off"}"
 
     /** Calls given as {"in_min": n} or {"at": "yyyy-MM-dd HH:mm"}; "asked": true marks a call he requested. */
     private fun readCalls(a: JSONArray, now: Long): List<Pair<Long, String>> {
@@ -101,6 +164,7 @@ object Report {
     fun apply(c: Context, p: Parsed) {
         val j = p.json
         val t = System.currentTimeMillis()
+        j.optJSONObject("settings")?.let { applySettings(c, it) }
         j.optJSONArray("responsibilities")?.let { a ->
             val old = Prefs.respList(c)
             val new = (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotBlank() }
