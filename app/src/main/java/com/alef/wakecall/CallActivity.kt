@@ -216,7 +216,6 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     private fun speak(text: String, kind: String) {
         seq++
         speaking = true
-        enterCallAudio()
         val params = Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, stream) }
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "$kind-$seq")
     }
@@ -229,7 +228,8 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "Claude is talking… (tap or talk to interrupt)"
             if (Prefs.voiceInterrupt(this) &&
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                bargeIn.start()
+                val mySeq = seq
+                main.postDelayed({ if (speaking && seq == mySeq && !ended) bargeIn.start() }, 600)
             }
         }
     }
@@ -267,7 +267,6 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
             speak("Speech recognition isn't available on this phone.", "end")
             return
         }
-        leaveCallAudio()
         val r = recognizer ?: createRecognizer().also {
             it.setRecognitionListener(listener)
             recognizer = it
@@ -281,9 +280,6 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
-            if (android.os.Build.VERSION.SDK_INT >= 33) {
-                putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, biasWords())
-            }
         }
         listening = true
         status.text = "Listening…"
@@ -294,7 +290,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
 
     /** Google's recognizer is much more accurate than Samsung's default on Galaxy phones. */
     private fun createRecognizer(): SpeechRecognizer {
-        if (!usingGoogleFailed) {
+        if (false) {
             try {
                 packageManager.getPackageInfo(GOOGLE_PKG, 0)
                 usingGoogle = true
@@ -332,6 +328,9 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
                 recognizer = null
                 main.post { listen() }
                 return
+            }
+            if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                append("[speech recognition error $error]")
             }
             heard(null)
         }
