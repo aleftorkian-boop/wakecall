@@ -79,36 +79,58 @@ class RingActivity : Activity() {
         test = intent.getBooleanExtra("test", false)
         getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
 
+        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        fun circle(color: Int) = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(color)
+        }
+        window.statusBarColor = Color.parseColor("#1C2230")
+        window.navigationBarColor = Color.parseColor("#0B0D11")
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#101418"))
-            setPadding(48, 48, 48, 48)
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#1C2230"), Color.parseColor("#0B0D11")))
+            setPadding(dp(24), dp(72), dp(24), dp(56))
         }
         root.addView(TextView(this).apply {
-            text = if (mode == Scheduler.MODE_WAKE) "Wake-up call" else "Incoming call"
-            setTextColor(Color.LTGRAY); textSize = 18f; gravity = Gravity.CENTER
+            text = "Claude"; setTextColor(Color.WHITE); textSize = 38f; gravity = Gravity.CENTER
         })
         root.addView(TextView(this).apply {
-            text = "Claude"
-            setTextColor(Color.WHITE); textSize = 42f; gravity = Gravity.CENTER
-            setPadding(0, 16, 0, 120)
+            text = when {
+                mode == Scheduler.MODE_WAKE -> "Wake-up call"
+                mode == Scheduler.MODE_PLANNED && Prefs.currentReason(this@RingActivity).isNotBlank() ->
+                    Prefs.currentReason(this@RingActivity)
+                else -> "Incoming call"
+            }
+            setTextColor(Color.parseColor("#AAB0B8")); textSize = 16f; gravity = Gravity.CENTER
+            setPadding(dp(16), dp(8), dp(16), 0)
         })
+        val middle = android.widget.FrameLayout(this)
+        middle.addView(TextView(this).apply {
+            text = "C"; textSize = 60f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = circle(Color.parseColor("#5B6CF0"))
+        }, android.widget.FrameLayout.LayoutParams(dp(144), dp(144), Gravity.CENTER))
+        root.addView(middle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        val decline = Button(this).apply {
-            text = if (mode == Scheduler.MODE_WAKE && !test) "Snooze 3 min" else "Decline"
-            setBackgroundColor(Color.parseColor("#C62828")); setTextColor(Color.WHITE); textSize = 18f
-            setOnClickListener { decline() }
+        fun action(icon: String, label: String, color: String, rot: Float, onClick: () -> Unit) {
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            col.addView(TextView(this).apply {
+                text = icon; textSize = 30f; gravity = Gravity.CENTER; rotation = rot
+                background = circle(Color.parseColor(color))
+                setOnClickListener { onClick() }
+            }, LinearLayout.LayoutParams(dp(76), dp(76)))
+            col.addView(TextView(this).apply {
+                text = label; textSize = 14f; setTextColor(Color.parseColor("#C9CDD3")); gravity = Gravity.CENTER
+                setPadding(0, dp(10), 0, 0)
+            })
+            row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        val answer = Button(this).apply {
-            text = "Answer"
-            setBackgroundColor(Color.parseColor("#2E7D32")); setTextColor(Color.WHITE); textSize = 18f
-            setOnClickListener { answer() }
-        }
-        val lp = LinearLayout.LayoutParams(0, 180, 1f).apply { setMargins(24, 0, 24, 0) }
-        row.addView(decline, lp)
-        row.addView(answer, LinearLayout.LayoutParams(0, 180, 1f).apply { setMargins(24, 0, 24, 0) })
-        root.addView(row)
+        action("📞", if (mode == Scheduler.MODE_WAKE && !test) "Snooze" else "Decline", "#E5484D", 135f) { decline() }
+        action("📞", "Answer", "#2E9D5B", 0f) { answer() }
+        root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         setContentView(root)
 
         startRinging()

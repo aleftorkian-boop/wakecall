@@ -86,7 +86,8 @@ class LiveCallActivity : Activity() {
         }
         AudioRoute.enterCall(this)
         if (mode == Scheduler.MODE_WAKE) AudioRoute.maxCallVolume(this)
-        status.text = "Claude is preparing the call…"
+        applySpeaker(mode == Scheduler.MODE_WAKE)
+        status.text = "Connecting…"
 
         val app = applicationContext
         Thread {
@@ -105,40 +106,160 @@ class LiveCallActivity : Activity() {
 
     // ---------- UI ----------
 
+    // ---------- phone-call style UI ----------
+
+    private var speakerOn = false
+    @Volatile private var muted = false
+    private var connectedAt = 0L
+    private var proximity: android.os.PowerManager.WakeLock? = null
+    private lateinit var timerView: TextView
+    private lateinit var speakerBtn: TextView
+    private lateinit var muteBtn: TextView
+    private lateinit var captionsBtn: TextView
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun circle(color: Int) = android.graphics.drawable.GradientDrawable().apply {
+        shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(color)
+    }
+
+    /** A round call button with a label under it. Returns the circle (for state colouring). */
+    private fun callButton(parent: LinearLayout, icon: String, label: String, onClick: () -> Unit): TextView {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val c = TextView(this).apply {
+            text = icon; textSize = 24f; gravity = Gravity.CENTER
+            background = circle(Color.parseColor("#2A2F38"))
+            setOnClickListener { onClick() }
+        }
+        col.addView(c, LinearLayout.LayoutParams(dp(68), dp(68)))
+        col.addView(TextView(this).apply {
+            text = label; textSize = 13f; setTextColor(Color.parseColor("#C9CDD3")); gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        })
+        parent.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        return c
+    }
+
+    private fun setOn(btn: TextView, on: Boolean) {
+        btn.background = circle(Color.parseColor(if (on) "#E8EAED" else "#2A2F38"))
+    }
+
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0E1013"))
-            setPadding(40, 70, 40, 40)
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#1C2230"), Color.parseColor("#0B0D11")))
+            setPadding(dp(24), dp(56), dp(24), dp(36))
         }
+        window.statusBarColor = Color.parseColor("#1C2230")
+        window.navigationBarColor = Color.parseColor("#0B0D11")
+
         root.addView(TextView(this).apply {
-            text = "Claude"; setTextColor(Color.WHITE); textSize = 34f; gravity = Gravity.CENTER
+            text = "Claude"; textSize = 34f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
         })
+        timerView = TextView(this).apply {
+            text = when (mode) {
+                Scheduler.MODE_WAKE -> "Wake-up call"
+                Scheduler.MODE_CALL -> "Calling…"
+                else -> "Check-in"
+            }
+            textSize = 16f; setTextColor(Color.parseColor("#AAB0B8")); gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
+        }
+        root.addView(timerView)
         status = TextView(this).apply {
-            setTextColor(Color.parseColor("#80CBC4")); textSize = 15f; gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 4)
+            textSize = 13f; setTextColor(Color.parseColor("#7FD1B9")); gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, 0)
         }
         root.addView(status)
-        meter = TextView(this).apply {
-            setTextColor(Color.parseColor("#5F6368")); textSize = 12f; gravity = Gravity.CENTER
-            typeface = android.graphics.Typeface.MONOSPACE; setPadding(0, 0, 0, 20)
-        }
+        meter = TextView(this).apply { visibility = android.view.View.GONE }
         root.addView(meter)
-        log = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 16f }
-        scroll = ScrollView(this).apply { addView(log) }
-        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        val hang = Button(this).apply {
-            text = if (mode == Scheduler.MODE_WAKE) "Hold to hang up" else "Hang up"
-            setBackgroundColor(Color.parseColor("#C62828")); setTextColor(Color.WHITE); textSize = 18f
+
+        // Middle: avatar, or live captions when turned on. Tap = interrupt.
+        val middle = android.widget.FrameLayout(this)
+        val avatar = TextView(this).apply {
+            text = "C"; textSize = 54f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = circle(Color.parseColor("#5B6CF0"))
+            setOnClickListener { tapInterrupt() }
+        }
+        middle.addView(avatar, android.widget.FrameLayout.LayoutParams(dp(132), dp(132), Gravity.CENTER))
+        log = TextView(this).apply { setTextColor(Color.parseColor("#E8EAED")); textSize = 16f; setLineSpacing(0f, 1.2f) }
+        scroll = ScrollView(this).apply {
+            addView(log); visibility = android.view.View.GONE
+            setOnClickListener { tapInterrupt() }
+        }
+        log.setOnClickListener { tapInterrupt() }
+        middle.addView(scroll, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+        root.addView(middle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // Speaker / Mute / Captions
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        speakerBtn = callButton(row, "🔊", "Speaker") { toggleSpeaker() }
+        muteBtn = callButton(row, "🎙", "Mute") {
+            muted = !muted; setOn(muteBtn, muted); muteBtn.text = if (muted) "🔇" else "🎙"
+        }
+        captionsBtn = callButton(row, "💬", "Captions") {
+            val show = scroll.visibility != android.view.View.VISIBLE
+            scroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+            avatar.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
+            setOn(captionsBtn, show)
+        }
+        root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { bottomMargin = dp(36) })
+
+        // Hang up
+        val hang = TextView(this).apply {
+            text = "📞"; textSize = 30f; gravity = Gravity.CENTER; rotation = 135f
+            background = circle(Color.parseColor("#E5484D"))
         }
         if (mode == Scheduler.MODE_WAKE) {
-            hang.setOnClickListener { Toast.makeText(this, "Hold the button to hang up", Toast.LENGTH_SHORT).show() }
+            hang.setOnClickListener { Toast.makeText(this, "Hold to hang up", Toast.LENGTH_SHORT).show() }
             hang.setOnLongClickListener { hangUp(normal = false); true }
         } else hang.setOnClickListener { hangUp(normal = false) }
-        root.addView(hang, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 170).apply { topMargin = 24 })
-        val tap = android.view.View.OnClickListener { tapInterrupt() }
-        root.setOnClickListener(tap); scroll.setOnClickListener(tap); log.setOnClickListener(tap)
+        root.addView(hang, LinearLayout.LayoutParams(dp(76), dp(76)))
+        if (mode == Scheduler.MODE_WAKE) root.addView(TextView(this).apply {
+            text = "Hold to hang up"; textSize = 12f; setTextColor(Color.parseColor("#7A818B")); gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        })
         setContentView(root)
+    }
+
+    /** Speaker on/off; when off (phone at the ear) the proximity sensor turns the screen off. */
+    private fun toggleSpeaker() = applySpeaker(!speakerOn)
+
+    private fun applySpeaker(on: Boolean) {
+        speakerOn = on
+        AudioRoute.setSpeaker(this, on)
+        setOn(speakerBtn, on)
+        if (on || AudioRoute.hasHeadset(this)) releaseProximity() else acquireProximity()
+    }
+
+    private fun acquireProximity() {
+        try {
+            val pm = getSystemService(android.os.PowerManager::class.java)
+            if (!pm.isWakeLockLevelSupported(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
+            if (proximity == null) proximity = pm.newWakeLock(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "wakecall:ear")
+            if (proximity?.isHeld != true) proximity?.acquire(MAX_CALL_MS + 60_000)
+        } catch (_: Exception) { }
+    }
+
+    private fun releaseProximity() {
+        try {
+            if (proximity?.isHeld == true) proximity?.release(android.os.PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+        } catch (_: Exception) { }
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (ended || connectedAt == 0L) return
+            val sec = (System.currentTimeMillis() - connectedAt) / 1000
+            timerView.text = "%02d:%02d".format(sec / 60, sec % 60)
+            main.postDelayed(this, 1000)
+        }
     }
 
     private fun append(line: String) {
@@ -193,7 +314,6 @@ class LiveCallActivity : Activity() {
         if (ended) return
         if (modelIdx >= models.size) { fallbackClassic("couldn't connect to Gemini Live"); return }
         val model = models[modelIdx]
-        status.text = "Connecting…"
         setupDone = false
         val req = Request.Builder().url("$WS_URL?key=${Prefs.geminiKey(this)}").build()
         ws = http.newWebSocket(req, Listener(model))
@@ -282,7 +402,7 @@ class LiveCallActivity : Activity() {
             sc.optJSONObject("outputTranscription")?.optString("text")?.let { t -> main.post { addTranscript("Voice", t) } }
             if (sc.optBoolean("turnComplete")) {
                 dropModelAudio = false
-                main.post { if (!ended) status.text = "Listening… (talk or tap to interrupt)" }
+                main.post { if (!ended) status.text = "" }
                 if (endRequested) main.post { hangUpWhenQuiet() }
             }
         }
@@ -322,11 +442,13 @@ class LiveCallActivity : Activity() {
 
     private fun onConnected(w: WebSocket) {
         if (ended) return
-        status.text = "Connected"
+        status.text = ""
+        connectedAt = System.currentTimeMillis()
+        main.post(ticker)
         player = LivePlayer()
         val started = LiveMic(
             onChunk = { pcm ->
-                if (!ended && ws === w) {
+                if (!ended && ws === w && !muted) {
                     // Echo guard: if talking-to-interrupt is off, don't send the mic while Claude speaks.
                     if (allowVoiceInterrupt || player?.isPlaying() != true) {
                         w.send(JSONObject().put("realtimeInput", JSONObject().put("audio", JSONObject()
@@ -355,7 +477,7 @@ class LiveCallActivity : Activity() {
         if (ended || player?.isPlaying() != true) return
         player?.flush()
         dropModelAudio = true // ignore the rest of this reply
-        status.text = "Listening…"
+        status.text = ""
     }
 
     // ---------- ending ----------
@@ -370,6 +492,7 @@ class LiveCallActivity : Activity() {
     }
 
     private fun stopAudio() {
+        releaseProximity()
         try { mic?.stop() } catch (_: Exception) { }
         try { player?.release() } catch (_: Exception) { }
         mic = null; player = null
