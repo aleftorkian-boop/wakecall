@@ -75,6 +75,18 @@ object Prefs {
         l.sortedBy { it.first }.take(4).forEach { a.put(JSONObject().put("at", it.first).put("why", it.second)) }
         p(c).edit().putString("planned", a.toString()).apply()
     }
+    // ---- call transcripts + chat bridge ----
+    fun callLog(c: Context): JSONArray = try { JSONArray(p(c).getString("callLog", "[]")) } catch (_: Exception) { JSONArray() }
+    fun addCallLog(c: Context, mode: String, text: String) {
+        val a = callLog(c)
+        a.put(JSONObject().put("t", System.currentTimeMillis()).put("mode", mode).put("text", text.takeLast(4000)))
+        val out = JSONArray()
+        for (i in maxOf(0, a.length() - 15) until a.length()) out.put(a.get(i))
+        p(c).edit().putString("callLog", out.toString()).apply()
+    }
+    fun lastExport(c: Context) = p(c).getLong("lastExport", 0L)
+    fun setLastExport(c: Context, t: Long) = p(c).edit().putLong("lastExport", t).apply()
+
     fun currentReason(c: Context) = p(c).getString("currentReason", "") ?: ""
     fun setCurrentReason(c: Context, v: String) = p(c).edit().putString("currentReason", v).apply()
 

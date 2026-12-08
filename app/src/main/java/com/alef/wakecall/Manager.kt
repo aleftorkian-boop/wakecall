@@ -153,6 +153,7 @@ Rules:
     /** Blocking: review the call, update responsibilities/tasks/plan, schedule next calls. */
     fun review(c: Context, mode: String, transcript: String) {
         if (transcript.isBlank()) return
+        Prefs.addCallLog(c, mode, transcript)
         val system = """
 You are Claude, Alef's behind-the-scenes accountability manager. Review the finished call (his words come from speech recognition and may be garbled) and update his system.
 Return ONLY compact JSON:

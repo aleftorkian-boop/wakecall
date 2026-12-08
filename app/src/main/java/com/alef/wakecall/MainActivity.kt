@@ -151,7 +151,42 @@ class MainActivity : Activity() {
             cardOf(*rows.toTypedArray())
         }
 
-        cardOf(row("Call notes", notesSummary()) { showNotes() })
+        cardOf(
+            row("Call notes", notesSummary()) { showNotes() },
+            row("Send report to Claude chat", "Share") { shareReport() },
+            row("Import update from Claude chat", "Paste") { importUpdate() }
+        )
+    }
+
+    private fun shareReport() {
+        val text = Report.build(this)
+        val clip = getSystemService(android.content.ClipboardManager::class.java)
+        clip.setPrimaryClip(android.content.ClipData.newPlainText("WakeCall report", text))
+        Prefs.setLastExport(this, System.currentTimeMillis())
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }, "Send report to Claude"))
+    }
+
+    private fun importUpdate() {
+        val clip = getSystemService(android.content.ClipboardManager::class.java)
+        val pasted = clip.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+        val et = field(pasted, "Paste Claude's ${Report.MARK} block here",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE).apply { minLines = 4; maxLines = 8 }
+        AlertDialog.Builder(this).setTitle("Import update from Claude")
+            .setView(dialogBox(et))
+            .setPositiveButton("Check") { _, _ ->
+                val parsed = Report.parse(et.text.toString())
+                if (parsed == null) {
+                    Toast.makeText(this, "No valid ${Report.MARK} block found.", Toast.LENGTH_LONG).show()
+                } else {
+                    AlertDialog.Builder(this).setTitle("Apply these changes?").setMessage(parsed.summary)
+                        .setPositiveButton("Apply") { _, _ -> Report.apply(this, parsed); render() }
+                        .setNegativeButton("Cancel", null).show()
+                }
+            }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun callNow() {
