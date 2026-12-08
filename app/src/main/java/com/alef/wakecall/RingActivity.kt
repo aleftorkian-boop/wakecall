@@ -28,7 +28,7 @@ class RingActivity : Activity() {
         const val CHANNEL = "incoming_calls_v1"
         const val NOTIF_ID = 42
 
-        fun showIncoming(c: Context, mode: String) {
+        fun showIncoming(c: Context, mode: String, test: Boolean) {
             val nm = c.getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL) == null) {
                 val ch = NotificationChannel(CHANNEL, "Incoming Claude calls", NotificationManager.IMPORTANCE_HIGH)
@@ -42,6 +42,7 @@ class RingActivity : Activity() {
             }
             val open = Intent(c, RingActivity::class.java)
                 .putExtra("mode", mode)
+                .putExtra("test", test)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val pi = PendingIntent.getActivity(
                 c, 100, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -66,6 +67,7 @@ class RingActivity : Activity() {
     private var vibrator: Vibrator? = null
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var mode: String
+    private var test = false
     private var handled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,6 +76,7 @@ class RingActivity : Activity() {
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         mode = intent.getStringExtra("mode") ?: Scheduler.MODE_CHECK
+        test = intent.getBooleanExtra("test", false)
         getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
 
         val root = LinearLayout(this).apply {
@@ -93,7 +96,7 @@ class RingActivity : Activity() {
         })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val decline = Button(this).apply {
-            text = if (mode == Scheduler.MODE_WAKE) "Snooze 3 min" else "Decline"
+            text = if (mode == Scheduler.MODE_WAKE && !test) "Snooze 3 min" else "Decline"
             setBackgroundColor(Color.parseColor("#C62828")); setTextColor(Color.WHITE); textSize = 18f
             setOnClickListener { decline() }
         }
@@ -146,7 +149,7 @@ class RingActivity : Activity() {
         if (handled) return
         handled = true
         stopRinging()
-        startActivity(Intent(this, CallActivity::class.java).putExtra("mode", mode))
+        startActivity(Intent(this, CallActivity::class.java).putExtra("mode", mode).putExtra("test", test))
         finish()
     }
 
@@ -154,7 +157,7 @@ class RingActivity : Activity() {
         if (handled) return
         handled = true
         stopRinging()
-        if (mode == Scheduler.MODE_WAKE) Scheduler.snoozeWake(this, 3)
+        if (mode == Scheduler.MODE_WAKE) Scheduler.snoozeWake(this, 3, test)
         finish()
     }
 

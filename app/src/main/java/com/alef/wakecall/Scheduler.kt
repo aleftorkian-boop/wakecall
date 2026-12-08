@@ -17,16 +17,16 @@ object Scheduler {
     private const val REQ_CHECK = 2
     private const val REQ_SNOOZE = 3
 
-    private fun pi(c: Context, mode: String, req: Int): PendingIntent =
+    private fun pi(c: Context, mode: String, req: Int, test: Boolean = false): PendingIntent =
         PendingIntent.getBroadcast(
             c, req,
-            Intent(c, AlarmReceiver::class.java).putExtra("mode", mode),
+            Intent(c, AlarmReceiver::class.java).putExtra("mode", mode).putExtra("test", test),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-    private fun set(c: Context, at: Long, mode: String, req: Int) {
+    private fun set(c: Context, at: Long, mode: String, req: Int, test: Boolean = false) {
         val am = c.getSystemService(AlarmManager::class.java)
-        val op = pi(c, mode, req)
+        val op = pi(c, mode, req, test)
         try {
             val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
             if (canExact) {
@@ -94,11 +94,24 @@ object Scheduler {
         return t
     }
 
-    fun snoozeWake(c: Context, minutes: Int) {
+    const val MAX_SNOOZES = 3
+
+    /** Snooze only real wake-up calls, at most MAX_SNOOZES times in a row. Returns true if snoozed. */
+    fun snoozeWake(c: Context, minutes: Int, test: Boolean): Boolean {
+        if (test || !Prefs.wakeEnabled(c)) return false
+        val n = Prefs.snoozes(c)
+        if (n >= MAX_SNOOZES) { Prefs.setSnoozes(c, 0); return false }
+        Prefs.setSnoozes(c, n + 1)
         set(c, System.currentTimeMillis() + minutes * 60_000L, MODE_WAKE, REQ_SNOOZE)
+        return true
+    }
+
+    fun cancelSnooze(c: Context) {
+        Prefs.setSnoozes(c, 0)
+        cancel(c, REQ_SNOOZE)
     }
 
     fun testIn(c: Context, mode: String, seconds: Int) {
-        set(c, System.currentTimeMillis() + seconds * 1000L, mode, REQ_SNOOZE)
+        set(c, System.currentTimeMillis() + seconds * 1000L, mode, REQ_SNOOZE, test = true)
     }
 }

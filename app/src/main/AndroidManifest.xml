@@ -22,7 +22,7 @@
         android:allowBackup="false"
         android:icon="@android:drawable/sym_call_incoming"
         android:label="WakeCall"
-        android:theme="@android:style/Theme.DeviceDefault">
+        android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

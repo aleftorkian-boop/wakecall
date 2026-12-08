@@ -14,7 +14,7 @@ import kotlin.math.sqrt
  * Uses the phone's echo canceller plus a threshold calibrated on the first ~0.4 s,
  * so Claude's own voice from the speaker shouldn't trigger it (phone-dependent).
  */
-class BargeIn(private val onVoice: () -> Unit) {
+class BargeIn(private val onLevel: (Int) -> Unit, private val onVoice: () -> Unit) {
     @Volatile private var running = false
     private var thread: Thread? = null
 
@@ -37,13 +37,13 @@ class BargeIn(private val onVoice: () -> Unit) {
     private fun loop() {
         val rate = 16000
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val rec = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(min, 6400)
-            )
-        } catch (_: Exception) { running = false; return }
-        if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); running = false; return }
+        fun open(src: Int): AudioRecord? = try {
+            val r = AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(min, 6400))
+            if (r.state == AudioRecord.STATE_INITIALIZED) r else { r.release(); null }
+        } catch (_: Exception) { null }
+        val rec = open(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+            ?: open(MediaRecorder.AudioSource.MIC)
+            ?: run { running = false; return }
         val aec = try {
             if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } else null
         } catch (_: Exception) { null }
@@ -53,7 +53,7 @@ class BargeIn(private val onVoice: () -> Unit) {
 
         val buf = ShortArray(320) // 20 ms frames
         var frames = 0
-        var baseline = 0.0
+        var floor = 0.0   // running estimate of echo + room noise
         var loud = 0
         try {
             rec.startRecording()
@@ -64,10 +64,16 @@ class BargeIn(private val onVoice: () -> Unit) {
                 for (i in 0 until n) { val v = buf[i].toDouble(); sum += v * v }
                 val rms = sqrt(sum / n)
                 frames++
-                if (frames <= 20) { baseline = max(baseline, rms); continue } // calibrate on echo
-                val threshold = max(baseline * 2.5, 900.0)
-                loud = if (rms > threshold) loud + 1 else max(0, loud - 1)
-                if (loud >= 12) { // ~0.25 s of clear voice
+                if (frames % 5 == 0) onLevel(rms.toInt())
+                if (frames <= 10) { floor = max(floor, rms); continue } // ~0.2 s calibration
+                val threshold = max(floor * 1.8, 250.0)
+                if (rms > threshold) {
+                    loud++
+                } else {
+                    loud = max(0, loud - 1)
+                    floor = floor * 0.97 + rms * 0.03 // adapt slowly to the echo level
+                }
+                if (loud >= 7) { // ~0.15 s of voice clearly above the echo
                     running = false
                     onVoice()
                 }

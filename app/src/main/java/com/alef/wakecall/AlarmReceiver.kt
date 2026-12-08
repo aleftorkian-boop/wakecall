@@ -7,8 +7,18 @@ import android.content.Intent
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val mode = i.getStringExtra("mode") ?: Scheduler.MODE_CHECK
-        if (mode == Scheduler.MODE_CHECK) Scheduler.scheduleNextCheck(c) else Scheduler.scheduleWake(c)
-        RingActivity.showIncoming(c, mode)
+        val test = i.getBooleanExtra("test", false)
+        if (!test) {
+            // Stale alarms (e.g. old snoozes) never ring once that feature is switched off.
+            if (mode == Scheduler.MODE_CHECK) {
+                if (!Prefs.checkEnabled(c)) return
+                Scheduler.scheduleNextCheck(c)
+            } else {
+                if (!Prefs.wakeEnabled(c)) return
+                Scheduler.scheduleWake(c)
+            }
+        }
+        RingActivity.showIncoming(c, mode, test)
     }
 }
 

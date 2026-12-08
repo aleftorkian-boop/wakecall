@@ -26,6 +26,7 @@ import java.util.Locale
 class CallActivity : Activity(), TextToSpeech.OnInitListener {
 
     private lateinit var mode: String
+    private var test = false
     private lateinit var tts: TextToSpeech
     private var recognizer: SpeechRecognizer? = null
     private val msgs = mutableListOf<Pair<String, String>>()
@@ -43,7 +44,17 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     private var speaking = false
     private var seq = 0
     private var wasInterrupted = false
-    private val bargeIn = BargeIn { main.post { interrupt() } }
+    private lateinit var meter: TextView
+    private val bargeIn = BargeIn(
+        onLevel = { lvl -> main.post { showLevel(lvl) } },
+        onVoice = { main.post { interrupt() } }
+    )
+
+    private fun showLevel(lvl: Int) {
+        if (!speaking) return
+        val bars = (lvl / 150).coerceIn(0, 20)
+        meter.text = "mic  " + "▮".repeat(bars) + "▯".repeat(20 - bars) + "  $lvl"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,6 +62,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         mode = intent.getStringExtra("mode") ?: Scheduler.MODE_CALL
+        test = intent.getBooleanExtra("test", false)
         if (mode == Scheduler.MODE_WAKE) stream = AudioManager.STREAM_ALARM
         volumeControlStream = stream
 
@@ -67,6 +79,11 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER; setPadding(0, 8, 0, 24)
         }
         root.addView(status)
+        meter = TextView(this).apply {
+            setTextColor(Color.parseColor("#5F6368")); textSize = 12f; gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+        root.addView(meter)
         log = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 16f }
         scroll = ScrollView(this).apply { addView(log) }
         root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -172,6 +189,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         if (ended || !isCurrent(id) || !speaking) return
         speaking = false
         bargeIn.stop()
+        meter.text = ""
         if (id!!.startsWith("end")) hangUp(byClaude = true) else listen()
     }
 
@@ -182,6 +200,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         seq++ // invalidate the running utterance's callbacks
         bargeIn.stop()
         tts.stop()
+        meter.text = ""
         wasInterrupted = true
         append("— (interrupted)")
         listen()
@@ -255,9 +274,10 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         bargeIn.stop()
         try { recognizer?.destroy() } catch (_: Exception) { }
         try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
-        if (mode == Scheduler.MODE_WAKE && !byClaude) {
-            Scheduler.snoozeWake(this, 5)
-            Toast.makeText(this, "Hung up early. Claude calls back in 5 min.", Toast.LENGTH_LONG).show()
+        if (mode == Scheduler.MODE_WAKE) {
+            if (byClaude) Scheduler.cancelSnooze(this)
+            else if (Scheduler.snoozeWake(this, 5, test))
+                Toast.makeText(this, "Hung up early. Claude calls back in 5 min.", Toast.LENGTH_LONG).show()
         }
         saveNote()
         finish()
