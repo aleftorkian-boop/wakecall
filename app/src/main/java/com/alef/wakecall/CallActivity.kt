@@ -223,11 +223,34 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         speak(text.ifBlank { "Okay." }, if (endsCall) "end" else "turn")
     }
 
+    private val player = PcmPlayer()
+
     private fun speak(text: String, kind: String) {
         seq++
         speaking = true
+        val id = "$kind-$seq"
+        if (Prefs.geminiVoiceOn(this) && Prefs.geminiKey(this).isNotBlank()) {
+            val mySeq = seq
+            val app = applicationContext
+            val style = GeminiTts.style(mode)
+            Thread {
+                val audio = GeminiTts.synthesize(app, text, style)
+                main.post {
+                    if (ended || seq != mySeq || !speaking) return@post
+                    if (audio == null) phoneSpeak(text, id)
+                    else player.play(audio,
+                        onStart = { main.post { onSpeechStarted(id) } },
+                        onDone = { main.post { afterSpeak(id) } })
+                }
+            }.start()
+        } else {
+            phoneSpeak(text, id)
+        }
+    }
+
+    private fun phoneSpeak(text: String, id: String) {
         val params = Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, stream) }
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "$kind-$seq")
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
     }
 
     private fun isCurrent(id: String?) = id != null && id.substringAfter("-") == seq.toString()
@@ -262,6 +285,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         seq++ // invalidate the running utterance's callbacks
         bargeIn.stop()
         tts.stop()
+        player.stop()
         meter.text = ""
         wasInterrupted = true
         append("— (interrupted)")
@@ -274,6 +298,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         speaking = false
         seq++
         tts.stop()
+        player.stop()
         wasInterrupted = true
         append("— (interrupted)")
         listening = true
@@ -416,6 +441,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         speaking = false
         bargeIn.stop()
         voice.stop()
+        player.stop()
         try { recognizer?.destroy() } catch (_: Exception) { }
         try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
         restoreAudio()
@@ -460,6 +486,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
             ended = true
             bargeIn.stop()
             voice.stop()
+            player.stop()
             try { recognizer?.destroy() } catch (_: Exception) { }
             try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
         }

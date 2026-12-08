@@ -113,7 +113,12 @@ class MainActivity : Activity() {
         // Voice
         val langName = languages.firstOrNull { it.first == Prefs.lang(this) }?.second ?: Prefs.lang(this)
         cardOf(
-            row("Voice", Prefs.voice(this).ifBlank { "Best available" }.take(28)) { chooseVoice() },
+            switchRow("Natural Gemini voice", "Free ~40 lines a day, then the phone voice", Prefs.geminiVoiceOn(this)) { on ->
+                Prefs.setGeminiVoiceOn(this, on)
+                if (on && Prefs.geminiKey(this).isBlank()) editGeminiKey()
+            },
+            row("Gemini voice", Prefs.geminiVoice(this)) { chooseGeminiVoice() },
+            row("Phone voice (backup)", Prefs.voice(this).ifBlank { "Best available" }.take(24)) { chooseVoice() },
             row("Language", langName) { chooseLanguage() },
             switchRow("Interrupt by talking", "Tapping the call screen always works", Prefs.voiceInterrupt(this)) { on ->
                 Prefs.setVoiceInterrupt(this, on)
@@ -262,6 +267,29 @@ class MainActivity : Activity() {
             .setPositiveButton("Close", null)
             .setNegativeButton("Clear all") { _, _ -> Prefs.clearNotes(this); render() }
             .show()
+    }
+
+    private var previewPlayer: PcmPlayer? = null
+
+    private fun chooseGeminiVoice() {
+        val voices = GeminiTts.VOICES
+        AlertDialog.Builder(this).setTitle("Gemini voice (tap to hear — uses 1 of today's free lines)")
+            .setItems(voices.toTypedArray()) { _, i ->
+                Prefs.setGeminiVoice(this, voices[i])
+                render()
+                if (Prefs.geminiKey(this).isBlank()) { editGeminiKey(); return@setItems }
+                Toast.makeText(this, "Generating sample…", Toast.LENGTH_SHORT).show()
+                val app = applicationContext
+                Thread {
+                    val a = GeminiTts.synthesize(app, "Alef. Wake up. This is how I'll sound on your calls.",
+                        GeminiTts.style(Scheduler.MODE_CALL))
+                    runOnUiThread {
+                        if (a == null) Toast.makeText(this, "Couldn't get a sample (free limit used up or no connection).", Toast.LENGTH_LONG).show()
+                        else (previewPlayer ?: PcmPlayer().also { previewPlayer = it }).play(a, {}, {})
+                    }
+                }.start()
+            }
+            .setNegativeButton("Close", null).show()
     }
 
     private fun chooseLanguage() {
