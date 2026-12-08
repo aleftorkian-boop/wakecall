@@ -94,6 +94,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         try { tts.language = Locale.forLanguageTag(Prefs.lang(this)) } catch (_: Exception) { }
+        Voices.apply(this, tts)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) { main.post { afterSpeak(utteranceId) } }

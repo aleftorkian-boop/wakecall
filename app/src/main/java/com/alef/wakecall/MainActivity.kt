@@ -82,6 +82,11 @@ class MainActivity : Activity() {
         langEt = EditText(this).apply { setText(Prefs.lang(this@MainActivity)) }
         col.addView(langEt)
 
+        col.addView(Button(this).apply {
+            text = "🔊 Choose voice (with preview)"
+            setOnClickListener { saveAll(false); chooseVoice() }
+        })
+
         header(col, "Your responsibilities (Claude reads this every call)")
         ctxEt = EditText(this).apply {
             setText(Prefs.context(this@MainActivity))
@@ -143,6 +148,47 @@ class MainActivity : Activity() {
 
         setContentView(ScrollView(this).apply { addView(col) })
         refreshNotes()
+    }
+
+    private var previewTts: android.speech.tts.TextToSpeech? = null
+
+    private fun chooseVoice() {
+        previewTts?.shutdown()
+        previewTts = android.speech.tts.TextToSpeech(this) { st ->
+            val t = previewTts
+            if (st != android.speech.tts.TextToSpeech.SUCCESS || t == null) {
+                runOnUiThread { Toast.makeText(this, "Text-to-speech not available", Toast.LENGTH_LONG).show() }
+            } else {
+                val voices = Voices.candidates(this, t)
+                runOnUiThread {
+                    if (voices.isEmpty()) {
+                        Toast.makeText(this,
+                            "No voices for this language. Install 'Speech Services by Google' from the Play Store.",
+                            Toast.LENGTH_LONG).show()
+                    } else {
+                        val labels = voices.map { Voices.label(it) }.toTypedArray()
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("Pick a voice (it will play a sample)")
+                            .setItems(labels) { _, i ->
+                                val v = voices[i]
+                                Prefs.setVoice(this, v.name)
+                                t.voice = v
+                                t.setSpeechRate(Voices.RATE)
+                                t.speak("Alef. Wake up. This is how I'll sound on your calls.",
+                                    android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "preview")
+                                Toast.makeText(this, "Saved: ${Voices.label(v)}", Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("Close", null)
+                            .show()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        previewTts?.shutdown()
+        super.onDestroy()
     }
 
     override fun onResume() {

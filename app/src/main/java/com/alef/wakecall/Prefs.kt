@@ -23,6 +23,8 @@ object Prefs {
     fun checksPerDay(c: Context) = p(c).getInt("checksPerDay", 2)
     fun lang(c: Context) = p(c).getString("lang", "en-US") ?: "en-US"
     fun context(c: Context) = p(c).getString("context", DEFAULT_CONTEXT) ?: DEFAULT_CONTEXT
+    fun voice(c: Context) = p(c).getString("voice", "") ?: ""
+    fun setVoice(c: Context, name: String) = p(c).edit().putString("voice", name).apply()
     fun notes(c: Context) = p(c).getString("notes", "") ?: ""
 
     fun save(
