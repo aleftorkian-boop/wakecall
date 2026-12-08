@@ -42,6 +42,9 @@ object Prefs {
     fun voice(c: Context) = p(c).getString("voice", "") ?: ""
     fun setVoice(c: Context, name: String) = p(c).edit().putString("voice", name).apply()
 
+    fun geminiKey(c: Context) = p(c).getString("geminiKey", "") ?: ""
+    fun setGeminiKey(c: Context, v: String) = p(c).edit().putString("geminiKey", v.trim()).apply()
+
     fun snoozes(c: Context) = p(c).getInt("snoozes", 0)
     fun setSnoozes(c: Context, n: Int) = p(c).edit().putInt("snoozes", n).apply()
 

@@ -124,7 +124,8 @@ class MainActivity : Activity() {
         cardOf(
             row("What Claude knows about you", Prefs.context(this).lines().firstOrNull()?.take(40) + "…") { editContext() },
             row("Notes from calls", notesSummary()) { showNotes() },
-            row("API key", maskedKey()) { editApiKey() }
+            row("API key", maskedKey()) { editApiKey() },
+            row("Speech-to-text", if (Prefs.geminiKey(this).isBlank()) "Phone · add Gemini key" else "Gemini") { editGeminiKey() }
         )
 
         content.addView(text("Test: wake-up call in 1 minute", 14f, sub).apply {
@@ -212,6 +213,17 @@ class MainActivity : Activity() {
         val et = field(Prefs.apiKey(this), "sk-ant-api…", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         AlertDialog.Builder(this).setTitle("Anthropic API key").setView(dialogBox(et))
             .setPositiveButton("Save") { _, _ -> Prefs.setApiKey(this, et.text.toString()); render() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun editGeminiKey() {
+        val et = field(Prefs.geminiKey(this), "Gemini API key (aistudio.google.com)",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        AlertDialog.Builder(this).setTitle("Gemini speech-to-text")
+            .setMessage("Much more accurate than the phone, and keeps your first words when you interrupt. " +
+                "Free key: aistudio.google.com → Get API key. Leave empty to use the phone's recognizer.")
+            .setView(dialogBox(et))
+            .setPositiveButton("Save") { _, _ -> Prefs.setGeminiKey(this, et.text.toString()); render() }
             .setNegativeButton("Cancel", null).show()
     }
 

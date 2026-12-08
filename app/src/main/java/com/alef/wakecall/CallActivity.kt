@@ -92,13 +92,20 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     private var seq = 0
     private var wasInterrupted = false
     private lateinit var meter: TextView
+    private var cloud = false
+    private val voice = VoiceInput(object : VoiceInput.Callback {
+        override fun onLevel(level: Int) { main.post { showLevel(level) } }
+        override fun onBargeIn() { main.post { cloudBargeIn() } }
+        override fun onSpeechStart() { main.post { if (listening && !ended) status.text = "🎙 Hearing you…" } }
+        override fun onUtterance(pcm: ShortArray?) { main.post { onCloudUtterance(pcm) } }
+    })
     private val bargeIn = BargeIn(
         onLevel = { lvl -> main.post { showLevel(lvl) } },
         onVoice = { main.post { interrupt() } }
     )
 
     private fun showLevel(lvl: Int) {
-        if (!speaking) return
+        if (!speaking && !listening) return
         val bars = (lvl / 150).coerceIn(0, 20)
         meter.text = "mic  " + "▮".repeat(bars) + "▯".repeat(20 - bars) + "  $lvl"
     }
@@ -158,6 +165,9 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
                 am.setStreamVolume(stream, am.getStreamMaxVolume(stream), 0)
             } catch (_: Exception) { }
         }
+        cloud = Prefs.geminiKey(this).isNotBlank() &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (cloud) voice.start()
         tts = TextToSpeech(this, this)
     }
 
@@ -226,7 +236,9 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         if (ended || !isCurrent(id) || !speaking) return
         if (id!!.startsWith("turn")) {
             status.text = "Claude is talking… (tap or talk to interrupt)"
-            if (Prefs.voiceInterrupt(this) &&
+            if (cloud) {
+                voice.setMode(if (Prefs.voiceInterrupt(this)) VoiceInput.Mode.SPEAKING else VoiceInput.Mode.SPEAKING_NO_BARGE)
+            } else if (Prefs.voiceInterrupt(this) &&
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 val mySeq = seq
                 main.postDelayed({ if (speaking && seq == mySeq && !ended) bargeIn.start() }, 600)
@@ -238,6 +250,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         if (ended || !isCurrent(id) || !speaking) return
         speaking = false
         bargeIn.stop()
+        if (cloud) voice.setMode(VoiceInput.Mode.OFF)
         meter.text = ""
         if (id!!.startsWith("end")) hangUp(byClaude = true) else listen()
     }
@@ -255,11 +268,44 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         listen()
     }
 
+    /** Voice barge-in with the app's own recorder: it is already recording you (incl. your first words). */
+    private fun cloudBargeIn() {
+        if (ended || !speaking) return
+        speaking = false
+        seq++
+        tts.stop()
+        wasInterrupted = true
+        append("— (interrupted)")
+        listening = true
+        status.text = "🎙 Hearing you…"
+    }
+
+    private fun onCloudUtterance(pcm: ShortArray?) {
+        if (ended || !listening) return
+        meter.text = ""
+        if (pcm == null) { heard(null); return }
+        status.text = "Transcribing…"
+        val app = applicationContext
+        Thread {
+            val r = Gemini.transcribe(app, pcm)
+            main.post {
+                if (r.error != null) append("[transcription failed: ${r.error}]")
+                heard(r.text)
+            }
+        }.start()
+    }
+
     private fun listen() {
         if (ended) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             append("[Microphone permission missing — open WakeCall and tap 'Grant permissions']")
             speak("I can't hear you. Give me microphone permission in the app.", "end")
+            return
+        }
+        if (cloud) {
+            listening = true
+            status.text = "Listening…"
+            voice.setMode(VoiceInput.Mode.LISTENING)
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -369,6 +415,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         listening = false
         speaking = false
         bargeIn.stop()
+        voice.stop()
         try { recognizer?.destroy() } catch (_: Exception) { }
         try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
         restoreAudio()
@@ -412,6 +459,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         if (!ended) {
             ended = true
             bargeIn.stop()
+            voice.stop()
             try { recognizer?.destroy() } catch (_: Exception) { }
             try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
         }
