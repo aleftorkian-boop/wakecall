@@ -25,6 +25,11 @@ import java.util.Locale
 
 class CallActivity : Activity(), TextToSpeech.OnInitListener {
 
+    companion object {
+        const val GOOGLE_PKG = "com.google.android.googlequicksearchbox"
+        const val GOOGLE_SERVICE = "com.google.android.voicesearch.serviceapi.GoogleRecognitionService"
+    }
+
     private lateinit var mode: String
     private var test = false
     private lateinit var tts: TextToSpeech
@@ -64,6 +69,11 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     private fun restoreAudio() {
         if (audioRestored) return
         audioRestored = true
+        leaveCallAudio()
+    }
+
+    /** Normal mic mode while Alef talks: call processing lowers speech-recognition accuracy. */
+    private fun leaveCallAudio() {
         try {
             val am = getSystemService(AudioManager::class.java)
             if (android.os.Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice()
@@ -206,6 +216,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     private fun speak(text: String, kind: String) {
         seq++
         speaking = true
+        enterCallAudio()
         val params = Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, stream) }
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "$kind-$seq")
     }
@@ -256,19 +267,51 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
             speak("Speech recognition isn't available on this phone.", "end")
             return
         }
-        val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also {
+        leaveCallAudio()
+        val r = recognizer ?: createRecognizer().also {
             it.setRecognitionListener(listener)
             recognizer = it
         }
+        val lang = Prefs.lang(this@CallActivity)
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.lang(this@CallActivity))
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, biasWords())
+            }
         }
         listening = true
         status.text = "Listening…"
         r.startListening(i)
+    }
+
+    private var usingGoogle = false
+
+    /** Google's recognizer is much more accurate than Samsung's default on Galaxy phones. */
+    private fun createRecognizer(): SpeechRecognizer {
+        if (!usingGoogleFailed) {
+            try {
+                packageManager.getPackageInfo(GOOGLE_PKG, 0)
+                usingGoogle = true
+                return SpeechRecognizer.createSpeechRecognizer(this,
+                    android.content.ComponentName(GOOGLE_PKG, GOOGLE_SERVICE))
+            } catch (_: Exception) { }
+        }
+        usingGoogle = false
+        return SpeechRecognizer.createSpeechRecognizer(this)
+    }
+    private var usingGoogleFailed = false
+
+    private fun biasWords(): ArrayList<String> {
+        val words = Regex("[\\p{Lu}0-9][\\p{L}0-9'-]{2,}")
+            .findAll(Prefs.context(this)).map { it.value }.toMutableList()
+        words.addAll(listOf("Claude", "Alef"))
+        return ArrayList(words.distinct().take(50))
     }
 
     private val listener = object : RecognitionListener {
@@ -277,11 +320,28 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         override fun onRmsChanged(rmsdB: Float) {}
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() { status.text = "…" }
-        override fun onError(error: Int) { heard(null) }
+        override fun onError(error: Int) {
+            // If Google's recognizer can't be used here, fall back to the phone's default once.
+            if (usingGoogle && !usingGoogleFailed && listening &&
+                (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED ||
+                 error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                 error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)) {
+                usingGoogleFailed = true
+                listening = false
+                try { recognizer?.destroy() } catch (_: Exception) { }
+                recognizer = null
+                main.post { listen() }
+                return
+            }
+            heard(null)
+        }
         override fun onResults(results: Bundle?) {
             heard(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
         }
-        override fun onPartialResults(partialResults: Bundle?) {}
+        override fun onPartialResults(partialResults: Bundle?) {
+            val t = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+            if (!t.isNullOrBlank() && listening) status.text = "“$t”"
+        }
         override fun onEvent(eventType: Int, params: Bundle?) {}
     }
 
