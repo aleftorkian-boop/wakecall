@@ -87,6 +87,12 @@ class MainActivity : Activity() {
             setOnClickListener { saveAll(false); chooseVoice() }
         })
 
+        col.addView(Switch(this).apply {
+            text = "Interrupt Claude by talking (experimental — tapping the screen always works)"
+            isChecked = Prefs.voiceInterrupt(this@MainActivity)
+            setOnCheckedChangeListener { _, on -> Prefs.setVoiceInterrupt(this@MainActivity, on) }
+        })
+
         header(col, "Your responsibilities (Claude reads this every call)")
         ctxEt = EditText(this).apply {
             setText(Prefs.context(this@MainActivity))

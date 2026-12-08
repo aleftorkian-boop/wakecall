@@ -40,6 +40,10 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     private var listening = false
     private var ended = false
     private var started = false
+    private var speaking = false
+    private var seq = 0
+    private var wasInterrupted = false
+    private val bargeIn = BargeIn { main.post { interrupt() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +82,10 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         }
         root.addView(hang, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 170).apply { topMargin = 24 })
         setContentView(root)
+        val tap = android.view.View.OnClickListener { if (speaking) interrupt() }
+        root.setOnClickListener(tap)
+        scroll.setOnClickListener(tap)
+        log.setOnClickListener(tap)
 
         if (mode == Scheduler.MODE_WAKE) {
             try {
@@ -96,7 +104,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         try { tts.language = Locale.forLanguageTag(Prefs.lang(this)) } catch (_: Exception) { }
         Voices.apply(this, tts)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
+            override fun onStart(utteranceId: String?) { main.post { onSpeechStarted(utteranceId) } }
             override fun onDone(utteranceId: String?) { main.post { afterSpeak(utteranceId) } }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) { main.post { afterSpeak(utteranceId) } }
@@ -140,14 +148,43 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         speak(text.ifBlank { "Okay." }, if (endsCall) "end" else "turn")
     }
 
-    private fun speak(text: String, id: String) {
+    private fun speak(text: String, kind: String) {
+        seq++
+        speaking = true
         val params = Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, stream) }
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "$kind-$seq")
+    }
+
+    private fun isCurrent(id: String?) = id != null && id.substringAfter("-") == seq.toString()
+
+    private fun onSpeechStarted(id: String?) {
+        if (ended || !isCurrent(id) || !speaking) return
+        if (id!!.startsWith("turn")) {
+            status.text = "Claude is talking… (tap or talk to interrupt)"
+            if (Prefs.voiceInterrupt(this) &&
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                bargeIn.start()
+            }
+        }
     }
 
     private fun afterSpeak(id: String?) {
-        if (ended) return
-        if (id == "end") hangUp(byClaude = true) else listen()
+        if (ended || !isCurrent(id) || !speaking) return
+        speaking = false
+        bargeIn.stop()
+        if (id!!.startsWith("end")) hangUp(byClaude = true) else listen()
+    }
+
+    /** Alef cut in: stop talking immediately and listen. */
+    private fun interrupt() {
+        if (ended || !speaking) return
+        speaking = false
+        seq++ // invalidate the running utterance's callbacks
+        bargeIn.stop()
+        tts.stop()
+        wasInterrupted = true
+        append("— (interrupted)")
+        listen()
     }
 
     private fun listen() {
@@ -170,7 +207,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.lang(this@CallActivity))
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
         }
         listening = true
         status.text = "Listening…"
@@ -199,12 +236,14 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
             if (mode != Scheduler.MODE_WAKE && silences >= 3) { hangUp(byClaude = false); return }
             // Fully asleep: stop burning API calls, ring again in 5 min instead.
             if (mode == Scheduler.MODE_WAKE && silences >= 12) { hangUp(byClaude = false); return }
-            msgs.add("user" to "[silence — Alef said nothing; $silences in a row]")
+            msgs.add("user" to (if (wasInterrupted) "[he interrupted you but then said nothing] " else "") +
+                "[silence — Alef said nothing; $silences in a row]")
         } else {
             silences = 0
             append("You: $text")
-            msgs.add("user" to text)
+            msgs.add("user" to if (wasInterrupted) "[he interrupted you mid-sentence] $text" else text)
         }
+        wasInterrupted = false
         askClaude()
     }
 
@@ -212,6 +251,8 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         if (ended) return
         ended = true
         listening = false
+        speaking = false
+        bargeIn.stop()
         try { recognizer?.destroy() } catch (_: Exception) { }
         try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
         if (mode == Scheduler.MODE_WAKE && !byClaude) {
@@ -251,6 +292,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         if (!ended) {
             ended = true
+            bargeIn.stop()
             try { recognizer?.destroy() } catch (_: Exception) { }
             try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
         }
