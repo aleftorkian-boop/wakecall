@@ -130,11 +130,18 @@ class MainActivity : Activity() {
             cardOf(section("Claude's plan"), note(it))
         }
 
-        // Tasks
-        val tasks = openTaskList()
-        cardOf(*(listOf<View>(section("Tasks")) + if (tasks.isEmpty())
-            listOf(note("No open tasks. Claude adds them from your calls."))
-        else tasks.map { (i, label) -> row(label, "done ✓") { markTaskDone(i) } }).toTypedArray())
+        // Tasks: ○ open (tap to finish, with confirm), ✓ done (tap to reopen)
+        val all = allTasks()
+        val open = all.filter { !it.third }
+        val done = all.filter { it.third }
+        val taskRows = mutableListOf<View>(section("Tasks"))
+        if (open.isEmpty()) taskRows.add(note("No open tasks. Claude adds them from your calls."))
+        open.forEach { (i, label, _) -> taskRows.add(taskRow(label, false) { confirmTask(i, label, true) }) }
+        if (done.isNotEmpty()) {
+            taskRows.add(section("Done"))
+            done.takeLast(5).forEach { (i, label, _) -> taskRows.add(taskRow(label, true) { confirmTask(i, label, false) }) }
+        }
+        cardOf(*taskRows.toTypedArray())
 
         // Responsibilities
         val resp = Prefs.respList(this)
@@ -149,11 +156,12 @@ class MainActivity : Activity() {
             val rows = mutableListOf<View>(section("Changes by Claude"))
             for (i in log.length() - 1 downTo maxOf(0, log.length() - 6)) {
                 val o = log.getJSONObject(i)
+                val src = if (o.optString("by") == "chat") "  (from chat)" else ""
                 val label = when (o.optString("k")) {
                     "add" -> "+ ${o.optString("a")}"
                     "remove" -> "− ${o.optString("a")}"
                     else -> "✎ ${o.optString("b")}"
-                }
+                } + src
                 if (o.optBoolean("undone")) rows.add(row(label, "undone") {})
                 else rows.add(row(label, "Undo") { confirmUndo(i, label) })
             }
@@ -235,17 +243,40 @@ class MainActivity : Activity() {
         return if (n == null) "No calls planned$random" else "Next: ${timeFmt.format(Date(n.first))} — ${n.second}$random"
     }
 
-    private fun openTaskList(): List<Pair<Int, String>> = try {
+    /** (index, label, done) */
+    private fun allTasks(): List<Triple<Int, String, Boolean>> = try {
         val a = org.json.JSONArray(Prefs.tasks(this))
-        (0 until a.length()).map { it to a.getJSONObject(it) }
-            .filter { it.second.optString("status") != "done" }
-            .map { (i, t) -> i to (t.optString("task") + (t.optString("due").takeIf { d -> d.isNotBlank() }?.let { d -> " · $d" } ?: "")) }
+        (0 until a.length()).map { i ->
+            val t = a.getJSONObject(i)
+            Triple(i, t.optString("task") + (t.optString("due").takeIf { d -> d.isNotBlank() }?.let { d -> " · $d" } ?: ""),
+                t.optString("status") == "done")
+        }
     } catch (_: Exception) { emptyList() }
 
-    private fun markTaskDone(i: Int) {
+    private fun taskRow(label: String, done: Boolean, onClick: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(16), dp(13), dp(16), dp(13))
+        isClickable = true
+        setOnClickListener { onClick() }
+        addView(text(if (done) "✓" else "○", 20f, if (done) green else sub).apply { setPadding(0, 0, dp(14), 0) })
+        addView(text(label, 16f, if (done) sub else fg).apply {
+            if (done) paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+    }
+
+    private fun confirmTask(i: Int, label: String, markDone: Boolean) {
+        AlertDialog.Builder(this)
+            .setTitle(if (markDone) "Mark as done?" else "Reopen this task?")
+            .setMessage(label)
+            .setPositiveButton(if (markDone) "Done ✓" else "Reopen") { _, _ -> setTaskDone(i, markDone) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun setTaskDone(i: Int, done: Boolean) {
         try {
             val a = org.json.JSONArray(Prefs.tasks(this))
-            a.getJSONObject(i).put("status", "done")
+            a.getJSONObject(i).put("status", if (done) "done" else "open")
             Prefs.setTasks(this, a.toString())
         } catch (_: Exception) { }
         render()
