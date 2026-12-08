@@ -108,6 +108,15 @@ class MainActivity : Activity() {
             setOnClickListener { callNow() }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)))
 
+        content.addView(TextView(this).apply {
+            text = "💬   Talk to the manager"
+            textSize = 17f
+            setTextColor(fg)
+            gravity = Gravity.CENTER
+            background = rounded(card, 28)
+            setOnClickListener { startActivity(Intent(this@MainActivity, ManagerChatActivity::class.java)) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(10) })
+
         if (needsSetup()) setupCard()
 
         // Upcoming calls

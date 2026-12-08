@@ -50,6 +50,7 @@ object Manager {
         Scheduler.MODE_WAKE -> "WAKE-UP CALL (he is probably still in bed)"
         Scheduler.MODE_PLANNED -> "PLANNED CHECK-IN you scheduled. Reason: ${Prefs.currentReason(c).ifBlank { "follow-up" }}"
         Scheduler.MODE_CHECK -> "RANDOM CHECK-IN"
+        "chat" -> "Text chat in the app (not a call)"
         else -> "HE CALLED himself"
     }
 
@@ -81,7 +82,7 @@ object Manager {
         return out.takeLast(5).joinToString("\n").ifBlank { "(none)" }
     }
 
-    private fun packet(c: Context, mode: String) = """
+    fun packet(c: Context, mode: String) = """
 Now: ${now()}. Call: ${modeName(c, mode)}
 Allowed call hours: ${Prefs.checkStart(c)}:00-${Prefs.checkEnd(c)}:00
 RESPONSIBILITIES:

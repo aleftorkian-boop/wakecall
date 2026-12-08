@@ -87,6 +87,13 @@ object Prefs {
     fun lastExport(c: Context) = p(c).getLong("lastExport", 0L)
     fun setLastExport(c: Context, t: Long) = p(c).edit().putLong("lastExport", t).apply()
 
+    fun mgrChat(c: Context): JSONArray = try { JSONArray(p(c).getString("mgrChat", "[]")) } catch (_: Exception) { JSONArray() }
+    fun setMgrChat(c: Context, a: JSONArray) {
+        val out = JSONArray()
+        for (i in maxOf(0, a.length() - 40) until a.length()) out.put(a.get(i))
+        p(c).edit().putString("mgrChat", out.toString()).apply()
+    }
+
     fun currentReason(c: Context) = p(c).getString("currentReason", "") ?: ""
     fun setCurrentReason(c: Context, v: String) = p(c).edit().putString("currentReason", v).apply()
 
