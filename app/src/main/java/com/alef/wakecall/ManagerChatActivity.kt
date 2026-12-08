@@ -203,9 +203,14 @@ ${Manager.packet(c, "chat")}
 
 If he asks to change something, or clearly reports a change (finished, started, dropped, a new deadline, a call he wants), apply it by ending your reply with a block exactly like:
 ${Report.MARK}
-{"responsibilities":[...full updated list...],"tasks":[{"t":"...","due":"...","done":false}],"plan":"...","calls":[{"at":"yyyy-MM-dd HH:mm","why":"..."}]}
-Include ONLY the fields that change; each included field replaces the whole list. Current responsibilities as JSON: [$list]
-Calls must be in the future and between ${Prefs.checkStart(c)}:00 and ${Prefs.checkEnd(c)}:00. Never output the block when nothing changes.
+{"responsibilities":[...full updated list...],"tasks":[{"t":"...","due":"...","done":false}],"plan":"...","add_calls":[{"in_min":30,"why":"...","asked":true}]}
+Include ONLY the fields that change. responsibilities/tasks replace the whole list. Current responsibilities as JSON: [$list]
+Calls:
+- To ADD a call use "add_calls" (keeps existing calls). Give time as "in_min" (minutes from now) or "at":"yyyy-MM-dd HH:mm".
+- If HE asks to be called (any time, any reason, even "in 1 minute" or at night), always do it and set "asked":true. His own requests ignore the allowed hours.
+- Calls you suggest yourself must fall between ${Prefs.checkStart(c)}:00 and ${Prefs.checkEnd(c)}:00 and have "asked":false.
+- To cancel or move calls, use "calls" with the FULL new list of upcoming calls (same format), which replaces the queue.
+Never output the block when nothing changes. Don't lecture him about sleep when he asks for a call; just schedule it (one short remark at most).
 """.trim()
     }
 }

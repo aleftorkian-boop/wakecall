@@ -57,7 +57,7 @@ object Scheduler {
     /** Arm the alarm for the earliest call Claude planned. */
     fun schedulePlanned(c: Context) {
         val now = System.currentTimeMillis()
-        val q = Prefs.plannedCalls(c).filter { it.first > now + 60_000 }
+        val q = Prefs.plannedCalls(c).filter { it.first > now + 15_000 }
         Prefs.setPlannedCalls(c, q)
         val first = q.firstOrNull()
         if (!Prefs.plannedEnabled(c) || first == null) { cancel(c, REQ_PLANNED); return }

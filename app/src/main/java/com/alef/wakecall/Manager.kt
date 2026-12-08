@@ -195,7 +195,9 @@ Rules:
                 if (h.isNaN()) null
                 else Scheduler.clampToWindow(c, now + (h.coerceIn(0.25, 72.0) * 3_600_000).toLong()) to o.optString("why").take(80)
             }
-            Prefs.setPlannedCalls(c, calls)
+            // Calls he asked for himself are never dropped by the review.
+            val asked = Prefs.plannedCalls(c).filter { it.second.startsWith(Report.ASKED) && it.first > now }
+            Prefs.setPlannedCalls(c, asked + calls)
             Scheduler.schedulePlanned(c)
         }
     }

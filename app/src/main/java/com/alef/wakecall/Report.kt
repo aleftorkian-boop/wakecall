@@ -73,9 +73,26 @@ object Report {
         json.optJSONArray("tasks")?.let { parts.add("Tasks: ${it.length()} (replaces the list)") }
         if (json.has("plan")) parts.add("Plan: updated")
         json.optJSONArray("calls")?.let { parts.add("Planned calls: ${it.length()} (replaces the queue)") }
+        json.optJSONArray("add_calls")?.let { parts.add("New call${if (it.length() > 1) "s" else ""}: ${it.length()}") }
         if (parts.isEmpty()) return null
         return Parsed(json, parts.joinToString("\n"))
     }
+
+    /** Calls given as {"in_min": n} or {"at": "yyyy-MM-dd HH:mm"}; "asked": true marks a call he requested. */
+    private fun readCalls(a: JSONArray, now: Long): List<Pair<Long, String>> {
+        val parser = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        return (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            val at = if (o.has("in_min")) now + (o.optDouble("in_min", 0.0).coerceAtLeast(0.5) * 60_000).toLong()
+                else (try { parser.parse(o.optString("at"))?.time } catch (_: Exception) { null } ?: return@mapNotNull null)
+            if (at < now) return@mapNotNull null
+            var why = o.optString("why").take(80)
+            if (o.optBoolean("asked") && !why.startsWith(ASKED)) why = ASKED + why
+            at to why
+        }
+    }
+
+    const val ASKED = "You asked: "
 
     fun apply(c: Context, p: Parsed) {
         val j = p.json
@@ -101,13 +118,11 @@ object Report {
         }
         if (j.has("plan")) Prefs.setPlan(c, j.optString("plan"))
         j.optJSONArray("calls")?.let { a ->
-            val parser = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-            val calls = (0 until a.length()).mapNotNull { i ->
-                val o = a.optJSONObject(i) ?: return@mapNotNull null
-                val at = try { parser.parse(o.optString("at"))?.time } catch (_: Exception) { null } ?: return@mapNotNull null
-                if (at < t) null else at to o.optString("why").take(80)
-            }
-            Prefs.setPlannedCalls(c, calls)
+            Prefs.setPlannedCalls(c, readCalls(a, t))
+            Scheduler.schedulePlanned(c)
+        }
+        j.optJSONArray("add_calls")?.let { a ->
+            Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + readCalls(a, t))
             Scheduler.schedulePlanned(c)
         }
     }
