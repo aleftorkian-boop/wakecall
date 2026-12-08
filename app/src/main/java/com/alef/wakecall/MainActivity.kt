@@ -322,6 +322,10 @@ class MainActivity : Activity() {
             row("Gemini key (live calls)", if (Prefs.geminiKey(this).isBlank()) "Not set" else "••••" + Prefs.geminiKey(this).takeLast(4)) { editGeminiKey() }
         )
 
+        content.addView(text("Manager review after last call: ${Prefs.lastReview(this)}", 13f, sub).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(18), 0, 0)
+        })
+
         content.addView(text("Test: wake-up call in 1 minute", 14f, sub).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(22), 0, dp(6))

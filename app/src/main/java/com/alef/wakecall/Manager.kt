@@ -103,7 +103,8 @@ ${recentNotes(c)}
         val system = "You are Claude, Alef's behind-the-scenes accountability manager (he's a 3rd-year med student in Ankara). " +
             "A voice agent will talk to him now; you never speak to him. Write its brief: goal (1 line); 1-3 concrete things to raise, " +
             "quoting what he promised; when to end; tone (${listOf("relaxed and friendly", "calm, warm but efficient", "firm, minimal words")[Prefs.tone(c)]}; firmer if he keeps postponing). " +
-            "Wake-up call: get him up, then ask what today looks like. If he called himself: follow his lead. Plain text, max 120 words."
+            "Always include ONE concrete suggested next task with a start time (from his open tasks), so the agent can tell him directly if he asks what to do. " +
+            "Wake-up call: get him up, then lock in that first task and its start time. If he called himself: follow his lead. Plain text, max 120 words."
         val r = Claude.chat(c, system, listOf("user" to packet(c, mode)), 300)
         return if (r.startsWith("[ERROR]") || r.isBlank()) null else r
     }
@@ -123,6 +124,9 @@ STYLE:
 ${toneText(c, mode)}
 - Keep turns short: 1-2 sentences, one question at a time. No filler ("Great!", "Awesome"), no recaps, no motivational speeches, never repeat back what he said.
 - When you have what you need (status + next step + rough time), say a short goodbye and call end_call.
+- Never say goodbye before you have that, unless HE clearly wants to end. Never say you won't hang up and then hang up.
+- If he asks what he should do, give the brief's concrete task and start time in one sentence — never a vague "focus on your project".
+- In Persian: friendly colloquial (محاوره‌ای، صمیمی، مثل یه دوست). No harsh commands like «گوش نمیدم» or «مبهم حرف نزن»; firmness comes from persistence, not rudeness. Same in Turkish.
 
 Speak ${langName(Prefs.lang(c))} by default; if he switches to Persian, Turkish or English, switch with him.
 Now: ${now()}. Call type: ${modeName(c, mode)}.
@@ -182,13 +186,21 @@ Rules:
 - Responsibilities = ongoing areas of his life (numbered list). Only add/remove/edit when he clearly said so (started, finished, dropped, changed). If unsure, leave it. Don't re-do anything he recently undid.
 - tasks = the FULL updated list of concrete to-dos (max 10); mark done ones done:true, drop old done ones.
 - calls = the FULL list of follow-up calls worth making (max 3, 0.25-72 h ahead), e.g. shortly before something is due, or an evening review. Wake-up call: plan today's check-ins. Empty list if none needed.
-- Keep every string short.
+- Keep every string short and write all fields in English (even if the call was in Persian or Turkish).
+- Output the JSON only — no code fences, no commentary.
 """.trim()
         val user = packet(c, mode) + "\nRECENTLY UNDONE BY HIM:\n" + recentlyUndone(c) +
             "\nTRANSCRIPT:\n" + transcript.takeLast(6000)
-        val r = Claude.chat(c, system, listOf("user" to user), 700)
-        if (r.startsWith("[ERROR]")) return
-        val json = try { JSONObject(r.substring(r.indexOf('{'), r.lastIndexOf('}') + 1)) } catch (_: Exception) { return }
+        val stamp = java.text.SimpleDateFormat("EEE HH:mm", Locale.US).format(Date())
+        val r = Claude.chat(c, system, listOf("user" to user), 1500)
+        if (r.startsWith("[ERROR]")) { Prefs.setLastReview(c, "failed $stamp: ${r.removePrefix("[ERROR]").trim().take(120)}"); return }
+        val json = try {
+            val body = r.replace("```json", "").replace("```", "")
+            JSONObject(body.substring(body.indexOf('{'), body.lastIndexOf('}') + 1))
+        } catch (_: Exception) {
+            Prefs.setLastReview(c, "failed $stamp: unreadable reply (${r.length} chars)"); return
+        }
+        Prefs.setLastReview(c, "OK $stamp")
 
         json.optString("note").takeIf { it.isNotBlank() }?.let { Prefs.addNote(c, it) }
         applyResp(c, json)

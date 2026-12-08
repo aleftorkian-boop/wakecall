@@ -102,6 +102,9 @@ object Prefs {
     fun oneOffWake(c: Context) = p(c).getBoolean("oneOffWake", false)
     fun setOneOffWake(c: Context, v: Boolean) = p(c).edit().putBoolean("oneOffWake", v).apply()
 
+    fun lastReview(c: Context) = p(c).getString("lastReview", "never ran") ?: "never ran"
+    fun setLastReview(c: Context, v: String) = p(c).edit().putString("lastReview", v).apply()
+
     fun currentReason(c: Context) = p(c).getString("currentReason", "") ?: ""
     fun setCurrentReason(c: Context, v: String) = p(c).edit().putString("currentReason", v).apply()
 

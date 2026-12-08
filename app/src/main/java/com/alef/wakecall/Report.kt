@@ -46,6 +46,7 @@ object Report {
             }
         }
 
+        sb.append("\nMANAGER REVIEW STATUS: ${Prefs.lastReview(c)}\n")
         sb.append("\nNOTES FROM CALLS\n").append(Prefs.notes(c).ifBlank { "(none)" }).append("\n")
 
         val callLog = Prefs.callLog(c)
