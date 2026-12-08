@@ -14,6 +14,8 @@ class AlarmReceiver : BroadcastReceiver() {
             if (mode == Scheduler.MODE_PLANNED) {
                 if (!Prefs.plannedEnabled(c)) return
                 val reason = Scheduler.popPlanned(c)
+                val quiet = System.currentTimeMillis() < Prefs.quietUntil(c)
+                if (quiet && !reason.contains("wake", ignoreCase = true)) return
                 Prefs.setCurrentReason(c, reason)
                 // A planned call about waking up rings as a real wake-up call.
                 if (reason.contains("wake", ignoreCase = true)) {
@@ -24,6 +26,7 @@ class AlarmReceiver : BroadcastReceiver() {
             } else if (mode == Scheduler.MODE_CHECK) {
                 if (!Prefs.checkEnabled(c)) return
                 Scheduler.scheduleNextCheck(c)
+                if (System.currentTimeMillis() < Prefs.quietUntil(c)) return
             } else {
                 // Daily wake-up, or a snooze of a one-off wake-up call.
                 if (!Prefs.wakeEnabled(c) && !Prefs.oneOffWake(c)) return

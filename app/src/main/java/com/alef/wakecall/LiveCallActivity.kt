@@ -329,6 +329,13 @@ class LiveCallActivity : Activity() {
                 .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject()
                     .put("reason", JSONObject().put("type", "STRING")))))
             .put(JSONObject()
+                .put("name", "update_plan")
+                .put("description", "Make a change he asks for RIGHT NOW: move/cancel/add calls (incl. 'move everything 1 hour later'), " +
+                    "no calls until a time, add/finish tasks, change the plan, forget a note. Returns what was actually done.")
+                .put("parameters", JSONObject().put("type", "OBJECT")
+                    .put("properties", JSONObject().put("instruction", JSONObject().put("type", "STRING")
+                        .put("description", "His request in plain words, with times."))).put("required", JSONArray().put("instruction"))))
+            .put(JSONObject()
                 .put("name", "ask_manager")
                 .put("description", "Ask Claude, the behind-the-scenes manager, a question that needs careful thinking, planning, or accurate facts. Returns the answer to relay.")
                 .put("parameters", JSONObject().put("type", "OBJECT")
@@ -420,6 +427,17 @@ class LiveCallActivity : Activity() {
                         sendToolResponse(w, id, name, JSONObject().put("ok", true))
                         main.post { hangUpWhenQuiet() }
                     }
+                    "update_plan" -> {
+                        val ins = call.optJSONObject("args")?.optString("instruction") ?: ""
+                        main.post { status.text = "Updating your plan…" }
+                        val app = applicationContext
+                        val sofar = transcriptSnapshot
+                        Thread {
+                            val res = Manager.applyInstruction(app, ins, sofar)
+                            sendToolResponse(w, id, name, JSONObject().put("result", res))
+                            main.post { if (!ended) status.text = "" }
+                        }.start()
+                    }
                     "ask_manager" -> {
                         val q = call.optJSONObject("args")?.optString("question") ?: ""
                         main.post { status.text = "Asking Claude…" }
@@ -510,7 +528,15 @@ class LiveCallActivity : Activity() {
         main.removeCallbacksAndMessages(null)
         stopAudio()
         if (mode == Scheduler.MODE_WAKE) {
-            if (normal) Scheduler.cancelSnooze(this)
+            if (normal) {
+                Scheduler.cancelSnooze(this)
+                // People fall back asleep after "okay": check again in 15 minutes.
+                if (!test) {
+                    Prefs.setPlannedCalls(this, Prefs.plannedCalls(this) +
+                        (System.currentTimeMillis() + 15 * 60_000L to Report.AUTO + "wake-up follow-up: still up?"))
+                    Scheduler.schedulePlanned(this)
+                }
+            }
             else if (Scheduler.snoozeWake(this, 5, test))
                 Toast.makeText(this, "Hung up early. Calling back in 5 min.", Toast.LENGTH_LONG).show()
         }

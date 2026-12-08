@@ -79,6 +79,8 @@ object Report {
             parts.add(if (it.optBoolean("on", true)) "Daily wake-up: ${it.optString("time")}" else "Daily wake-up: off")
         }
         json.optJSONObject("settings")?.let { st -> settingsLines(st).forEach { parts.add(it) } }
+        if (json.has("quiet_until")) parts.add(json.optString("quiet_until").let { if (it.isBlank()) "Quiet time: off" else "No calls until $it" })
+        json.optJSONArray("drop_notes")?.let { parts.add("Remove ${it.length()} note(s)") }
         if (parts.isEmpty()) return null
         return Parsed(json, parts.joinToString("\n"))
     }
@@ -143,7 +145,9 @@ object Report {
         "planned calls ${if (Prefs.plannedEnabled(c)) "on" else "off"}; " +
         "random check-ins ${if (Prefs.checkEnabled(c)) "on (${Prefs.checksPerDay(c)}/day)" else "off"}; " +
         "allowed hours ${Prefs.checkStart(c)}-${Prefs.checkEnd(c)}; voice ${Prefs.geminiVoice(c)}; " +
-        "language ${Prefs.lang(c)}; tone ${TONES[Prefs.tone(c)]}; interrupt by talking ${if (Prefs.voiceInterrupt(c)) "on" else "off"}"
+        "language ${Prefs.lang(c)}; tone ${TONES[Prefs.tone(c)]}; interrupt by talking ${if (Prefs.voiceInterrupt(c)) "on" else "off"}" +
+        (if (Prefs.quietUntil(c) > System.currentTimeMillis())
+            "; QUIET (no check-ins/planned calls) until " + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(Prefs.quietUntil(c))) else "")
 
     /** Calls given as {"in_min": n} or {"at": "yyyy-MM-dd HH:mm"}; "asked": true marks a call he requested. */
     private fun readCalls(a: JSONArray, now: Long): List<Pair<Long, String>> {
@@ -161,11 +165,21 @@ object Report {
     }
 
     const val ASKED = "You asked: "
+    const val AUTO = "Auto: "
+    fun isProtected(why: String) = why.startsWith(ASKED) || why.startsWith(AUTO)
+
+    /** "" or a past time ends quiet time. */
+    fun setQuiet(c: Context, at: String) {
+        val t = try { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse(at)?.time } catch (_: Exception) { null } ?: 0L
+        Prefs.setQuietUntil(c, t)
+    }
 
     fun apply(c: Context, p: Parsed) {
         val j = p.json
         val t = System.currentTimeMillis()
         j.optJSONObject("settings")?.let { applySettings(c, it) }
+        if (j.has("quiet_until")) setQuiet(c, j.optString("quiet_until"))
+        j.optJSONArray("drop_notes")?.let { a -> Prefs.dropNotes(c, (0 until a.length()).map { a.optInt(it) }) }
         j.optJSONArray("responsibilities")?.let { a ->
             val old = Prefs.respList(c)
             val new = (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotBlank() }

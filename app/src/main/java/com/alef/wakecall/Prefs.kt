@@ -71,14 +71,14 @@ object Prefs {
         (0 until a.length()).map { val o = a.getJSONObject(it); o.getLong("at") to o.optString("why") }.sortedBy { it.first }
     } catch (_: Exception) { emptyList() }
     fun setPlannedCalls(c: Context, l: List<Pair<Long, String>>) {
-        val asked = "You asked: "
-        // Merge calls < 10 min apart (keep the one he asked for), never drop his own calls, max 8 total.
+        fun prot(w: String) = w.startsWith("You asked: ") || w.startsWith("Auto: ")
+        // Merge calls < 10 min apart (keep the protected one), never drop his own/auto calls, max 8 total.
         val merged = mutableListOf<Pair<Long, String>>()
-        for (call in l.sortedWith(compareBy<Pair<Long, String>> { !it.second.startsWith(asked) }.thenBy { it.first })) {
+        for (call in l.sortedWith(compareBy<Pair<Long, String>> { !prot(it.second) }.thenBy { it.first })) {
             if (merged.none { kotlin.math.abs(it.first - call.first) < 10 * 60_000L }) merged.add(call)
         }
-        val mine = merged.filter { it.second.startsWith(asked) }
-        val others = merged.filter { !it.second.startsWith(asked) }.sortedBy { it.first }.take(maxOf(0, 8 - mine.size))
+        val mine = merged.filter { prot(it.second) }
+        val others = merged.filter { !prot(it.second) }.sortedBy { it.first }.take(maxOf(0, 8 - mine.size))
         val a = JSONArray()
         (mine + others).sortedBy { it.first }.forEach { a.put(JSONObject().put("at", it.first).put("why", it.second)) }
         p(c).edit().putString("planned", a.toString()).apply()
@@ -144,5 +144,13 @@ object Prefs {
         val lines = (notes(c).lines().filter { it.isNotBlank() } + note.replace("\n", " ")).takeLast(15)
         p(c).edit().putString("notes", lines.joinToString("\n")).apply()
     }
+    /** Remove notes by 1-based number. */
+    fun dropNotes(c: Context, numbers: List<Int>) {
+        val all = notes(c).lines().filter { it.isNotBlank() }
+        val keep = all.filterIndexed { i, _ -> (i + 1) !in numbers }
+        p(c).edit().putString("notes", keep.joinToString("\n")).apply()
+    }
+    fun quietUntil(c: Context) = p(c).getLong("quietUntil", 0L)
+    fun setQuietUntil(c: Context, t: Long) = p(c).edit().putLong("quietUntil", t).apply()
     fun clearNotes(c: Context) = p(c).edit().putString("notes", "").apply()
 }

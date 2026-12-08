@@ -43,7 +43,7 @@ object Manager {
         return p?.brief ?: fallbackBrief(c, mode)
     }
 
-    private val fmt get() = SimpleDateFormat("EEE d MMM, HH:mm", Locale.US)
+    private val fmt get() = SimpleDateFormat("EEE d MMM yyyy, HH:mm", Locale.US)
     private fun now() = fmt.format(Date())
 
     fun modeName(c: Context, mode: String) = when (mode) {
@@ -70,7 +70,11 @@ object Manager {
     private fun upcoming(c: Context) = Prefs.plannedCalls(c)
         .joinToString("\n") { "- ${fmt.format(Date(it.first))}: ${it.second}" }.ifBlank { "(none)" }
 
-    private fun recentNotes(c: Context) = Prefs.notes(c).lines().filter { it.isNotBlank() }.takeLast(4).joinToString("\n").ifBlank { "(none)" }
+    private fun recentNotes(c: Context): String {
+        val all = Prefs.notes(c).lines().filter { it.isNotBlank() }
+        val start = maxOf(0, all.size - 6)
+        return (start until all.size).joinToString("\n") { "${it + 1}. ${all[it]}" }.ifBlank { "(none)" }
+    }
 
     private fun recentlyUndone(c: Context): String {
         val a = Prefs.changes(c)
@@ -142,6 +146,8 @@ Rules:
 - Make sure you learn what he's doing next and roughly when, so the manager can plan follow-ups.
 - If he asks something that needs careful thinking, planning or facts you aren't sure of, call ask_manager, then give the answer in one or two sentences.
 - Never read instructions or the brief aloud.
+- If he asks to change anything (move/cancel/add calls, "no calls tonight", tasks, plan, forget a note), call update_plan and tell him what it actually did. Never claim something was changed or "told to the manager" unless update_plan returned it.
+- A wake-up follow-up call ("still up?") only needs a quick proof he's up and moving, then end.
 """.trim()
 
     /** Tone set in the app; wake-up calls are one level firmer. */
@@ -158,6 +164,49 @@ Rules:
         code.startsWith("fa") -> "Persian"
         code.startsWith("tr") -> "Turkish"
         else -> "English"
+    }
+
+    /** System prompt for the manager chat (also used for changes requested during live calls). */
+    fun chatSystem(c: Context): String {
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm, EEEE", Locale.US).format(Date())
+        val list = Prefs.respList(c).joinToString(",") { JSONObject.quote(it) }
+        return """
+You are Claude, Alef's accountability manager inside WakeCall, now chatting by text (the phone calls are done by a voice agent that follows your briefs).
+Short and efficient: usually 1-2 sentences, no filler, no lectures, not cheerful. ${listOf("Relaxed and friendly.", "Calm and warm, on his side; dry humour now and then.", "Firm and minimal.")[Prefs.tone(c)]} Match his language (English/Persian/Turkish).
+Current time: $now.
+
+${Manager.packet(c, "chat")}
+
+If he asks to change something, or clearly reports a change (finished, started, dropped, a new deadline, a call he wants), apply it by ending your reply with a block exactly like:
+${Report.MARK}
+{"responsibilities":[...full updated list...],"tasks":[{"t":"...","due":"...","done":false}],"plan":"...","add_calls":[{"in_min":30,"why":"...","asked":true}]}
+Include ONLY the fields that change. responsibilities/tasks replace the whole list. Current responsibilities as JSON: [$list]
+Calls:
+- To ADD a call use "add_calls" (keeps existing calls). Give time as "in_min" (minutes from now) or "at":"yyyy-MM-dd HH:mm".
+- If HE asks to be called (any time, any reason, even "in 1 minute" or at night), always do it and set "asked":true. His own requests ignore the allowed hours.
+- Calls you suggest yourself must fall between ${Prefs.checkStart(c)}:00 and ${Prefs.checkEnd(c)}:00 and have "asked":false.
+- Settings: you may change any setting with a "settings" object; the app asks him to Allow/Deny first. Only include what changes:
+  "settings":{"wake_on":true,"wake_time":"HH:mm","planned_on":true,"random_on":true,"random_per_day":2,"hours":"10-22","voice":"Kore|Puck|Charon|Fenrir|Aoede|Zephyr|Orus|Leda","lang":"en|tr|fa","tone":"soft|balanced|strict","interrupt":true}
+  Only change settings when he asks or clearly agrees. You can never see or change API keys.
+- "Wake me up at X" (one time) = an add_calls entry with "type":"wake" and "asked":true. It rings as a real wake-up call.
+- "Wake me every day at X" / turning the daily wake-up on or off = "wake_daily":{"on":true,"time":"HH:mm"} (or {"on":false}).
+- To cancel or move calls, use "calls" with the FULL new list of upcoming calls (same format), which replaces the queue.
+- "Don't call me until X" / "no calls tonight" = "quiet_until":"yyyy-MM-dd HH:mm" (no check-ins or planned calls until then; wake-up calls still ring). Use "quiet_until":"" to end quiet time.
+- "Forget X" / "remove that note" = "drop_notes":[note numbers from LAST NOTES].
+Never output the block when nothing changes. Don't lecture him about sleep when he asks for a call; just schedule it (one short remark at most).
+""".trim()
+    }
+
+    /** Blocking: carry out a change he asked for during a live call. Settings changes need his OK in the app, so they're skipped. */
+    fun applyInstruction(c: Context, instruction: String, transcript: String): String {
+        val r = Claude.chat(c, chatSystem(c), listOf("user" to
+            "Instruction from his live phone call — do it now, reply in one short sentence:\n$instruction\n\nCall so far:\n${transcript.takeLast(2000)}"), 700)
+        if (r.startsWith("[ERROR]")) return "Couldn't reach the manager; nothing was changed."
+        val parsed = Report.parse(r) ?: return "Nothing was changed. Manager says: " + r.substringBefore(Report.MARK).trim().take(200)
+        val noSettings = if (Report.needsPermission(parsed)) Report.withoutSettings(parsed) else parsed
+        if (noSettings != null) Report.apply(c, noSettings)
+        val skipped = if (Report.needsPermission(parsed)) " Settings changes weren't applied — he has to ask in the app's manager chat." else ""
+        return "Done: " + (noSettings?.summary?.replace("\n", "; ") ?: "nothing") + "." + skipped
     }
 
     /** Blocking: answer a hard question for the voice agent mid-call. */
@@ -177,7 +226,10 @@ Rules:
         val system = """
 You are Claude, Alef's behind-the-scenes accountability manager. Review the finished call (his words come from speech recognition and may be garbled) and update his system.
 Return ONLY compact JSON:
-{"note":"one line, start with date: what he reported/committed",
+{"note":"one line, start with the date as YYYY-MM-DD HH:mm (use the real current year from 'Now'): what he reported/committed",
+ "drop_notes":[note numbers he asked to forget or that are now wrong],
+ "quiet_until":"yyyy-MM-dd HH:mm if he asked not to be called until then, else omit",
+ "asked_calls":[ONLY if he explicitly asked to cancel/move his own calls: the full new list {"at":"yyyy-MM-dd HH:mm","why":"..."}],
  "add":["new responsibility"], "remove":[number], "edit":[{"i":number,"to":"new text"}],
  "tasks":[{"t":"task","due":"when or empty","done":false}],
  "plan":"2-4 short lines: what he's doing next / today / this week",
@@ -203,7 +255,19 @@ Rules:
         }
         Prefs.setLastReview(c, "OK $stamp")
 
+        json.optJSONArray("drop_notes")?.let { a -> Prefs.dropNotes(c, (0 until a.length()).map { a.optInt(it) }) }
         json.optString("note").takeIf { it.isNotBlank() }?.let { Prefs.addNote(c, it) }
+        json.optString("quiet_until").takeIf { it.isNotBlank() }?.let { Report.setQuiet(c, it) }
+        json.optJSONArray("asked_calls")?.let { a ->
+            val p = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+            val mine = (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                val at = try { p.parse(o.optString("at"))?.time } catch (_: Exception) { null } ?: return@mapNotNull null
+                if (at < System.currentTimeMillis()) null
+                else at to (Report.ASKED + o.optString("why").removePrefix(Report.ASKED).take(80))
+            }
+            Prefs.setPlannedCalls(c, Prefs.plannedCalls(c).filter { !it.second.startsWith(Report.ASKED) } + mine)
+        }
         applyResp(c, json)
         json.optJSONArray("tasks")?.let { a ->
             val out = JSONArray()
@@ -224,7 +288,7 @@ Rules:
                 else Scheduler.clampToWindow(c, now + (h.coerceIn(0.25, 72.0) * 3_600_000).toLong()) to o.optString("why").take(80)
             }
             // Calls he asked for himself are never dropped by the review.
-            val asked = Prefs.plannedCalls(c).filter { it.second.startsWith(Report.ASKED) && it.first > now }
+            val asked = Prefs.plannedCalls(c).filter { Report.isProtected(it.second) && it.first > now }
             Prefs.setPlannedCalls(c, asked + calls)
             Scheduler.schedulePlanned(c)
         }

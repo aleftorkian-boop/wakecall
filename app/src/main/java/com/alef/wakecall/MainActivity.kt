@@ -239,7 +239,9 @@ class MainActivity : Activity() {
 
     private fun nextCallLine(): String {
         val n = upcomingCalls().firstOrNull()
-        val random = if (Prefs.checkEnabled(this)) " · surprise check-ins on" else ""
+        val q = Prefs.quietUntil(this)
+        val random = (if (Prefs.checkEnabled(this)) " · surprise check-ins on" else "") +
+            (if (q > System.currentTimeMillis()) " · quiet until ${timeFmt.format(Date(q))}" else "")
         return if (n == null) "No calls planned$random" else "Next: ${timeFmt.format(Date(n.first))} — ${n.second}$random"
     }
 
