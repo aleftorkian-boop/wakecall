@@ -97,6 +97,21 @@ object Scheduler {
     const val MAX_SNOOZES = 3
 
     /** Snooze only real wake-up calls, at most MAX_SNOOZES times in a row. Returns true if snoozed. */
+    /** Check-in at a time Claude picked, moved inside the allowed window if needed. */
+    fun scheduleCheckAt(c: Context, wanted: Long) {
+        val s = Prefs.checkStart(c).coerceIn(0, 23)
+        val e = Prefs.checkEnd(c).coerceIn(s + 1, 24)
+        var t = maxOf(wanted, System.currentTimeMillis() + 15 * 60_000L)
+        val cal = Calendar.getInstance().apply { timeInMillis = t }
+        val h = cal.get(Calendar.HOUR_OF_DAY)
+        if (h < s || h >= e) {
+            if (h >= e) cal.add(Calendar.DAY_OF_YEAR, 1)
+            cal.set(Calendar.HOUR_OF_DAY, s); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0)
+            t = cal.timeInMillis + (Random.nextDouble() * 30 * 60_000).toLong()
+        }
+        set(c, t, MODE_CHECK, REQ_CHECK)
+    }
+
     fun snoozeWake(c: Context, minutes: Int, test: Boolean): Boolean {
         if (test || !Prefs.wakeEnabled(c)) return false
         val n = Prefs.snoozes(c)

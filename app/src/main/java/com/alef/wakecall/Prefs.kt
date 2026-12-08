@@ -45,12 +45,17 @@ object Prefs {
     fun geminiKey(c: Context) = p(c).getString("geminiKey", "") ?: ""
     fun setGeminiKey(c: Context, v: String) = p(c).edit().putString("geminiKey", v.trim()).apply()
 
-    fun geminiVoiceOn(c: Context) = p(c).getBoolean("geminiVoiceOn", true)
-    fun setGeminiVoiceOn(c: Context, v: Boolean) = p(c).edit().putBoolean("geminiVoiceOn", v).apply()
+    fun geminiVoiceOn(c: Context) = p(c).getBoolean("geminiVoiceOn2", false)
+    fun setGeminiVoiceOn(c: Context, v: Boolean) = p(c).edit().putBoolean("geminiVoiceOn2", v).apply()
     fun geminiVoice(c: Context) = p(c).getString("geminiVoice", "Puck") ?: "Puck"
     fun setGeminiVoice(c: Context, v: String) = p(c).edit().putString("geminiVoice", v).apply()
     fun ttsExhausted(c: Context) = p(c).getString("ttsExhausted", "") ?: ""
     fun setTtsExhausted(c: Context, v: String) = p(c).edit().putString("ttsExhausted", v).apply()
+
+    fun tasks(c: Context) = p(c).getString("tasks", "[]") ?: "[]"
+    fun setTasks(c: Context, json: String) = p(c).edit().putString("tasks", json).apply()
+    fun liveModel(c: Context) = p(c).getString("liveModel", "") ?: ""
+    fun setLiveModel(c: Context, m: String) = p(c).edit().putString("liveModel", m).apply()
 
     fun snoozes(c: Context) = p(c).getInt("snoozes", 0)
     fun setSnoozes(c: Context, n: Int) = p(c).edit().putInt("snoozes", n).apply()

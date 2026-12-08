@@ -82,7 +82,12 @@ class MainActivity : Activity() {
             background = rounded(green, 32)
             setOnClickListener {
                 if (Prefs.apiKey(this@MainActivity).isBlank()) { editApiKey(); return@setOnClickListener }
-                startActivity(Intent(this@MainActivity, CallActivity::class.java).putExtra("mode", Scheduler.MODE_CALL))
+                if (Prefs.geminiKey(this@MainActivity).isNotBlank()) {
+                    Manager.prefetch(this@MainActivity, Scheduler.MODE_CALL)
+                    startActivity(Intent(this@MainActivity, LiveCallActivity::class.java).putExtra("mode", Scheduler.MODE_CALL))
+                } else {
+                    startActivity(Intent(this@MainActivity, CallActivity::class.java).putExtra("mode", Scheduler.MODE_CALL))
+                }
             }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)))
 
@@ -113,11 +118,7 @@ class MainActivity : Activity() {
         // Voice
         val langName = languages.firstOrNull { it.first == Prefs.lang(this) }?.second ?: Prefs.lang(this)
         cardOf(
-            switchRow("Natural Gemini voice", "Free ~40 lines a day, then the phone voice", Prefs.geminiVoiceOn(this)) { on ->
-                Prefs.setGeminiVoiceOn(this, on)
-                if (on && Prefs.geminiKey(this).isBlank()) editGeminiKey()
-            },
-            row("Gemini voice", Prefs.geminiVoice(this)) { chooseGeminiVoice() },
+            row("Live call voice", Prefs.geminiVoice(this)) { chooseGeminiVoice() },
             row("Phone voice (backup)", Prefs.voice(this).ifBlank { "Best available" }.take(24)) { chooseVoice() },
             row("Language", langName) { chooseLanguage() },
             switchRow("Interrupt by talking", "Tapping the call screen always works", Prefs.voiceInterrupt(this)) { on ->
@@ -128,9 +129,10 @@ class MainActivity : Activity() {
         // About you
         cardOf(
             row("What Claude knows about you", Prefs.context(this).lines().firstOrNull()?.take(40) + "…") { editContext() },
+            row("Tasks Claude is tracking", tasksSummary()) { showTasks() },
             row("Notes from calls", notesSummary()) { showNotes() },
             row("API key", maskedKey()) { editApiKey() },
-            row("Speech-to-text", if (Prefs.geminiKey(this).isBlank()) "Phone · add Gemini key" else "Gemini") { editGeminiKey() }
+            row("Gemini key (live calls)", if (Prefs.geminiKey(this).isBlank()) "Not set" else "••••" + Prefs.geminiKey(this).takeLast(4)) { editGeminiKey() }
         )
 
         content.addView(text("Test: wake-up call in 1 minute", 14f, sub).apply {
@@ -224,9 +226,9 @@ class MainActivity : Activity() {
     private fun editGeminiKey() {
         val et = field(Prefs.geminiKey(this), "Gemini API key (aistudio.google.com)",
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        AlertDialog.Builder(this).setTitle("Gemini speech-to-text")
-            .setMessage("Much more accurate than the phone, and keeps your first words when you interrupt. " +
-                "Free key: aistudio.google.com → Get API key. Leave empty to use the phone's recognizer.")
+        AlertDialog.Builder(this).setTitle("Gemini key")
+            .setMessage("Enables live calls: fast, natural voice, real interrupting — with Claude directing behind the scenes. " +
+                "Free key: aistudio.google.com → Get API key. Leave empty for classic Claude-only calls.")
             .setView(dialogBox(et))
             .setPositiveButton("Save") { _, _ -> Prefs.setGeminiKey(this, et.text.toString()); render() }
             .setNegativeButton("Cancel", null).show()
@@ -254,6 +256,19 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("What Claude knows about you").setView(dialogBox(et))
             .setPositiveButton("Save") { _, _ -> Prefs.setContext(this, et.text.toString()); render() }
             .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun tasksSummary(): String {
+        val open = Manager.tasksText(this).lines().count { it.startsWith("•") }
+        return if (open == 0) "None yet" else "$open open"
+    }
+
+    private fun showTasks() {
+        AlertDialog.Builder(this).setTitle("Tasks Claude is tracking")
+            .setMessage(Manager.tasksText(this).ifBlank { "Nothing yet. After each call, Claude updates this list from what you said." })
+            .setPositiveButton("Close", null)
+            .setNegativeButton("Clear all") { _, _ -> Prefs.setTasks(this, "[]"); render() }
+            .show()
     }
 
     private fun notesSummary(): String {

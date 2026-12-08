@@ -112,6 +112,8 @@ class RingActivity : Activity() {
         setContentView(root)
 
         startRinging()
+        // Claude writes the call brief while it rings, so it's ready when you answer.
+        if (Prefs.apiKey(this).isNotBlank() && Prefs.geminiKey(this).isNotBlank()) Manager.prefetch(this, mode)
         // Give up after 75 s: a missed wake-up call comes back in 3 minutes.
         handler.postDelayed({ if (!handled) decline() }, 75_000)
     }
@@ -149,7 +151,8 @@ class RingActivity : Activity() {
         if (handled) return
         handled = true
         stopRinging()
-        startActivity(Intent(this, CallActivity::class.java).putExtra("mode", mode).putExtra("test", test))
+        val screen = if (Prefs.geminiKey(this).isNotBlank()) LiveCallActivity::class.java else CallActivity::class.java
+        startActivity(Intent(this, screen).putExtra("mode", mode).putExtra("test", test))
         finish()
     }
 
