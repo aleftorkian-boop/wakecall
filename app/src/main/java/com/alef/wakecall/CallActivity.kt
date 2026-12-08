@@ -36,7 +36,44 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var log: TextView
     private lateinit var scroll: ScrollView
 
-    private var stream = AudioManager.STREAM_MUSIC
+    private var stream = AudioManager.STREAM_VOICE_CALL
+    private var audioRestored = false
+
+    /** Play Claude like a real phone call (speaker or headset) so the phone's echo canceller can remove it from the mic. */
+    private fun enterCallAudio() {
+        try {
+            val am = getSystemService(AudioManager::class.java)
+            am.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                val devices = am.availableCommunicationDevices
+                val headset = devices.firstOrNull {
+                    it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET
+                }
+                val speaker = devices.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                (headset ?: speaker)?.let { am.setCommunicationDevice(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.isSpeakerphoneOn = true
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun restoreAudio() {
+        if (audioRestored) return
+        audioRestored = true
+        try {
+            val am = getSystemService(AudioManager::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice()
+            else {
+                @Suppress("DEPRECATION")
+                am.isSpeakerphoneOn = false
+            }
+            am.mode = AudioManager.MODE_NORMAL
+        } catch (_: Exception) { }
+    }
     private var silences = 0
     private var listening = false
     private var ended = false
@@ -63,7 +100,8 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         mode = intent.getStringExtra("mode") ?: Scheduler.MODE_CALL
         test = intent.getBooleanExtra("test", false)
-        if (mode == Scheduler.MODE_WAKE) stream = AudioManager.STREAM_ALARM
+        stream = AudioManager.STREAM_VOICE_CALL
+        enterCallAudio()
         volumeControlStream = stream
 
         val root = LinearLayout(this).apply {
@@ -274,6 +312,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         bargeIn.stop()
         try { recognizer?.destroy() } catch (_: Exception) { }
         try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
+        restoreAudio()
         if (mode == Scheduler.MODE_WAKE) {
             if (byClaude) Scheduler.cancelSnooze(this)
             else if (Scheduler.snoozeWake(this, 5, test))
@@ -310,6 +349,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        restoreAudio()
         if (!ended) {
             ended = true
             bargeIn.stop()

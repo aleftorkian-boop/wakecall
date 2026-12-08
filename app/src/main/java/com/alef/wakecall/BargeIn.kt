@@ -66,14 +66,14 @@ class BargeIn(private val onLevel: (Int) -> Unit, private val onVoice: () -> Uni
                 frames++
                 if (frames % 5 == 0) onLevel(rms.toInt())
                 if (frames <= 10) { floor = max(floor, rms); continue } // ~0.2 s calibration
-                val threshold = max(floor * 1.8, 250.0)
+                val threshold = max(floor * 3.0, 500.0)
                 if (rms > threshold) {
                     loud++
                 } else {
                     loud = max(0, loud - 1)
                     floor = floor * 0.97 + rms * 0.03 // adapt slowly to the echo level
                 }
-                if (loud >= 7) { // ~0.15 s of voice clearly above the echo
+                if (loud >= 12) { // ~0.25 s of voice clearly above the echo
                     running = false
                     onVoice()
                 }
