@@ -74,6 +74,9 @@ object Report {
         if (json.has("plan")) parts.add("Plan: updated")
         json.optJSONArray("calls")?.let { parts.add("Planned calls: ${it.length()} (replaces the queue)") }
         json.optJSONArray("add_calls")?.let { parts.add("New call${if (it.length() > 1) "s" else ""}: ${it.length()}") }
+        json.optJSONObject("wake_daily")?.let {
+            parts.add(if (it.optBoolean("on", true)) "Daily wake-up: ${it.optString("time")}" else "Daily wake-up: off")
+        }
         if (parts.isEmpty()) return null
         return Parsed(json, parts.joinToString("\n"))
     }
@@ -87,6 +90,7 @@ object Report {
                 else (try { parser.parse(o.optString("at"))?.time } catch (_: Exception) { null } ?: return@mapNotNull null)
             if (at < now) return@mapNotNull null
             var why = o.optString("why").take(80)
+            if (o.optString("type") == "wake" && !why.contains("wake", ignoreCase = true)) why = "Wake-up: $why"
             if (o.optBoolean("asked") && !why.startsWith(ASKED)) why = ASKED + why
             at to why
         }
@@ -120,6 +124,14 @@ object Report {
         j.optJSONArray("calls")?.let { a ->
             Prefs.setPlannedCalls(c, readCalls(a, t))
             Scheduler.schedulePlanned(c)
+        }
+        j.optJSONObject("wake_daily")?.let { w ->
+            val on = w.optBoolean("on", true)
+            Prefs.setWakeEnabled(c, on)
+            Regex("(\\d{1,2}):(\\d{2})").find(w.optString("time"))?.let { m ->
+                Prefs.setWakeTime(c, m.groupValues[1].toInt().coerceIn(0, 23), m.groupValues[2].toInt().coerceIn(0, 59))
+            }
+            Scheduler.scheduleWake(c)
         }
         j.optJSONArray("add_calls")?.let { a ->
             Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + readCalls(a, t))

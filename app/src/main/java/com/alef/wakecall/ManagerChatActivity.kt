@@ -209,6 +209,8 @@ Calls:
 - To ADD a call use "add_calls" (keeps existing calls). Give time as "in_min" (minutes from now) or "at":"yyyy-MM-dd HH:mm".
 - If HE asks to be called (any time, any reason, even "in 1 minute" or at night), always do it and set "asked":true. His own requests ignore the allowed hours.
 - Calls you suggest yourself must fall between ${Prefs.checkStart(c)}:00 and ${Prefs.checkEnd(c)}:00 and have "asked":false.
+- "Wake me up at X" (one time) = an add_calls entry with "type":"wake" and "asked":true. It rings as a real wake-up call.
+- "Wake me every day at X" / turning the daily wake-up on or off = "wake_daily":{"on":true,"time":"HH:mm"} (or {"on":false}).
 - To cancel or move calls, use "calls" with the FULL new list of upcoming calls (same format), which replaces the queue.
 Never output the block when nothing changes. Don't lecture him about sleep when he asks for a call; just schedule it (one short remark at most).
 """.trim()

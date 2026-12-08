@@ -6,20 +6,28 @@ import android.content.Intent
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        val mode = i.getStringExtra("mode") ?: Scheduler.MODE_CHECK
+        var mode = i.getStringExtra("mode") ?: Scheduler.MODE_CHECK
         val test = i.getBooleanExtra("test", false)
         if (!test) Prefs.setCurrentReason(c, "")
         if (!test) {
             // Stale alarms (e.g. old snoozes) never ring once that feature is switched off.
             if (mode == Scheduler.MODE_PLANNED) {
                 if (!Prefs.plannedEnabled(c)) return
-                Prefs.setCurrentReason(c, Scheduler.popPlanned(c))
+                val reason = Scheduler.popPlanned(c)
+                Prefs.setCurrentReason(c, reason)
+                // A planned call about waking up rings as a real wake-up call.
+                if (reason.contains("wake", ignoreCase = true)) {
+                    Prefs.setOneOffWake(c, true)
+                    Prefs.setSnoozes(c, 0)
+                    mode = Scheduler.MODE_WAKE
+                }
             } else if (mode == Scheduler.MODE_CHECK) {
                 if (!Prefs.checkEnabled(c)) return
                 Scheduler.scheduleNextCheck(c)
             } else {
-                if (!Prefs.wakeEnabled(c)) return
-                Scheduler.scheduleWake(c)
+                // Daily wake-up, or a snooze of a one-off wake-up call.
+                if (!Prefs.wakeEnabled(c) && !Prefs.oneOffWake(c)) return
+                if (Prefs.wakeEnabled(c)) Scheduler.scheduleWake(c)
             }
         }
         RingActivity.showIncoming(c, mode, test)

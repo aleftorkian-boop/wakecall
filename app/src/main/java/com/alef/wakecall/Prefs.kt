@@ -98,6 +98,10 @@ object Prefs {
     fun tone(c: Context) = p(c).getInt("tone", 1)
     fun setTone(c: Context, v: Int) = p(c).edit().putInt("tone", v.coerceIn(0, 2)).apply()
 
+    /** A one-off wake-up call (asked for in chat) is in progress — allows snoozing while the daily wake-up is off. */
+    fun oneOffWake(c: Context) = p(c).getBoolean("oneOffWake", false)
+    fun setOneOffWake(c: Context, v: Boolean) = p(c).edit().putBoolean("oneOffWake", v).apply()
+
     fun currentReason(c: Context) = p(c).getString("currentReason", "") ?: ""
     fun setCurrentReason(c: Context, v: String) = p(c).edit().putString("currentReason", v).apply()
 

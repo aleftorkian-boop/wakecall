@@ -151,9 +151,9 @@ object Scheduler {
     }
 
     fun snoozeWake(c: Context, minutes: Int, test: Boolean): Boolean {
-        if (test || !Prefs.wakeEnabled(c)) return false
+        if (test || !(Prefs.wakeEnabled(c) || Prefs.oneOffWake(c))) return false
         val n = Prefs.snoozes(c)
-        if (n >= MAX_SNOOZES) { Prefs.setSnoozes(c, 0); return false }
+        if (n >= MAX_SNOOZES) { Prefs.setSnoozes(c, 0); Prefs.setOneOffWake(c, false); return false }
         Prefs.setSnoozes(c, n + 1)
         set(c, System.currentTimeMillis() + minutes * 60_000L, MODE_WAKE, REQ_SNOOZE)
         return true
@@ -161,6 +161,7 @@ object Scheduler {
 
     fun cancelSnooze(c: Context) {
         Prefs.setSnoozes(c, 0)
+        Prefs.setOneOffWake(c, false)
         cancel(c, REQ_SNOOZE)
     }
 
