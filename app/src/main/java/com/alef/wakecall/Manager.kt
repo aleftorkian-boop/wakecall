@@ -185,7 +185,8 @@ Return ONLY compact JSON:
 Rules:
 - Responsibilities = ongoing areas of his life (numbered list). Only add/remove/edit when he clearly said so (started, finished, dropped, changed). If unsure, leave it. Don't re-do anything he recently undid.
 - tasks = the FULL updated list of concrete to-dos (max 10); mark done ones done:true, drop old done ones.
-- calls = the FULL list of follow-up calls worth making (max 3, 0.25-72 h ahead), e.g. shortly before something is due, or an evening review. Wake-up call: plan today's check-ins. Empty list if none needed.
+- Calls starting with "You asked:" are his own requests: the app keeps them automatically, they may be outside allowed hours (e.g. early wake-ups), so never tell him to set his own alarm for those. Don't repeat them in "calls".
+- calls = the FULL list of YOUR OWN follow-up calls worth making (max 3, 0.25-72 h ahead), e.g. shortly before something is due, or an evening review. Wake-up call: plan today's check-ins. Empty list if none needed.
 - Keep every string short and write all fields in English (even if the call was in Persian or Turkish).
 - Output the JSON only — no code fences, no commentary.
 """.trim()

@@ -234,7 +234,7 @@ class MainActivity : Activity() {
             val now = System.currentTimeMillis()
             l.addAll(Prefs.plannedCalls(this).filter { it.first > now }.map { it.first to it.second.ifBlank { "Check-in" } })
         }
-        return l.sortedBy { it.first }.take(4)
+        return l.sortedBy { it.first }.take(6)
     }
 
     private fun nextCallLine(): String {

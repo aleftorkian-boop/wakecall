@@ -71,8 +71,16 @@ object Prefs {
         (0 until a.length()).map { val o = a.getJSONObject(it); o.getLong("at") to o.optString("why") }.sortedBy { it.first }
     } catch (_: Exception) { emptyList() }
     fun setPlannedCalls(c: Context, l: List<Pair<Long, String>>) {
+        val asked = "You asked: "
+        // Merge calls < 10 min apart (keep the one he asked for), never drop his own calls, max 8 total.
+        val merged = mutableListOf<Pair<Long, String>>()
+        for (call in l.sortedWith(compareBy<Pair<Long, String>> { !it.second.startsWith(asked) }.thenBy { it.first })) {
+            if (merged.none { kotlin.math.abs(it.first - call.first) < 10 * 60_000L }) merged.add(call)
+        }
+        val mine = merged.filter { it.second.startsWith(asked) }
+        val others = merged.filter { !it.second.startsWith(asked) }.sortedBy { it.first }.take(maxOf(0, 8 - mine.size))
         val a = JSONArray()
-        l.sortedBy { it.first }.take(4).forEach { a.put(JSONObject().put("at", it.first).put("why", it.second)) }
+        (mine + others).sortedBy { it.first }.forEach { a.put(JSONObject().put("at", it.first).put("why", it.second)) }
         p(c).edit().putString("planned", a.toString()).apply()
     }
     // ---- call transcripts + chat bridge ----
