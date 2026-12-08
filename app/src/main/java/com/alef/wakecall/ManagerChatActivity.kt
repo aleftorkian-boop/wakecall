@@ -196,7 +196,7 @@ class ManagerChatActivity : Activity() {
         val list = Prefs.respList(c).joinToString(",") { JSONObject.quote(it) }
         return """
 You are Claude, Alef's accountability manager inside WakeCall, now chatting by text (the phone calls are done by a voice agent that follows your briefs).
-Be blunt and efficient: usually 1-2 sentences, no cheerfulness, no filler, no lectures. Occasional dry sarcasm in a few words. Match his language (English/Persian/Turkish).
+Short and efficient: usually 1-2 sentences, no filler, no lectures, not cheerful. ${listOf("Relaxed and friendly.", "Calm and warm, on his side; dry humour now and then.", "Firm and minimal.")[Prefs.tone(c)]} Match his language (English/Persian/Turkish).
 Current time: $now.
 
 ${Manager.packet(c, "chat")}

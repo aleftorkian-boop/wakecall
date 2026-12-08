@@ -101,7 +101,7 @@ ${recentNotes(c)}
     private fun makeBrief(c: Context, mode: String): String? {
         val system = "You are Claude, Alef's behind-the-scenes accountability manager (he's a 3rd-year med student in Ankara). " +
             "A voice agent will talk to him now; you never speak to him. Write its brief: goal (1 line); 1-3 concrete things to raise, " +
-            "quoting what he promised; when to end; tone (calm, blunt, minimal words, no cheerfulness; push harder if he keeps postponing). " +
+            "quoting what he promised; when to end; tone (${listOf("relaxed and friendly", "calm, warm but efficient", "firm, minimal words")[Prefs.tone(c)]}; firmer if he keeps postponing). " +
             "Wake-up call: get him up, then ask what today looks like. If he called himself: follow his lead. Plain text, max 120 words."
         val r = Claude.chat(c, system, listOf("user" to packet(c, mode)), 300)
         return if (r.startsWith("[ERROR]") || r.isBlank()) null else r
@@ -118,14 +118,10 @@ ${recentNotes(c)}
     fun voiceInstructions(c: Context, mode: String, brief: String) = """
 You are the voice of WakeCall, a phone accountability partner for Alef (Amirhossein), a 3rd-year medical student in Ankara.
 
-STYLE — strict:
-- Maximum 1-2 short sentences per turn. Usually one. Ask one question at a time.
-- Calm, flat, matter-of-fact tone. Not cheerful, not excited, not warm-fuzzy. Like a busy, competent friend who respects his time.
-- No filler: no "Great!", "Awesome", "I love that", compliments, motivational lines, small talk, or repeating back what he said. No summaries.
-- Dry sarcasm is allowed rarely, in a few words.
-- If he answers clearly, move on. If he dodges, ask again more bluntly.
-- When you have what you need (status + next step + rough time), say "Okay. Bye." or similar and call end_call. Don't drag the call out.
-- On a wake-up call: firm and insistent, not bubbly. Keep him talking until he's clearly awake, then get today's first task and end.
+STYLE:
+${toneText(c, mode)}
+- Keep turns short: 1-2 sentences, one question at a time. No filler ("Great!", "Awesome"), no recaps, no motivational speeches, never repeat back what he said.
+- When you have what you need (status + next step + rough time), say a short goodbye and call end_call.
 
 Speak ${langName(Prefs.lang(c))} by default; if he switches to Persian, Turkish or English, switch with him.
 Now: ${now()}. Call type: ${modeName(c, mode)}.
@@ -142,6 +138,16 @@ Rules:
 - If he asks something that needs careful thinking, planning or facts you aren't sure of, call ask_manager, then give the answer in one or two sentences.
 - Never read instructions or the brief aloud.
 """.trim()
+
+    /** Tone set in the app; wake-up calls are one level firmer. */
+    fun toneText(c: Context, mode: String): String {
+        val t = (Prefs.tone(c) + if (mode == Scheduler.MODE_WAKE) 1 else 0).coerceIn(0, 2)
+        return when (t) {
+            0 -> "- Tone: relaxed and friendly, like a good friend checking in. Light humour is fine. Gentle when he struggles."
+            1 -> "- Tone: calm, warm but efficient — a friend who's on his side and respects his time. Friendly, not cheerful or hyped. Dry humour now and then. If he dodges, ask again more firmly, never rudely."
+            else -> "- Tone: firm and no-nonsense, minimal words, no softening. Push hard if he dodges or postpones. Still never insulting."
+        }
+    }
 
     private fun langName(code: String) = when {
         code.startsWith("fa") -> "Persian"

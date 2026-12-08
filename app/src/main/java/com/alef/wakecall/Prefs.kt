@@ -94,6 +94,10 @@ object Prefs {
         p(c).edit().putString("mgrChat", out.toString()).apply()
     }
 
+    /** 0 = soft, 1 = balanced, 2 = strict */
+    fun tone(c: Context) = p(c).getInt("tone", 1)
+    fun setTone(c: Context, v: Int) = p(c).edit().putInt("tone", v.coerceIn(0, 2)).apply()
+
     fun currentReason(c: Context) = p(c).getString("currentReason", "") ?: ""
     fun setCurrentReason(c: Context, v: String) = p(c).edit().putString("currentReason", v).apply()
 

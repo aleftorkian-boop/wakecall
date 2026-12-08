@@ -306,6 +306,12 @@ class MainActivity : Activity() {
             row("Live call voice", Prefs.geminiVoice(this)) { chooseGeminiVoice() },
             row("Backup phone voice", prettyVoice(Prefs.voice(this))) { chooseVoice() },
             row("Language", langName) { chooseLanguage() },
+            row("Tone", listOf("Soft", "Balanced", "Strict")[Prefs.tone(this)]) {
+                AlertDialog.Builder(this).setTitle("How Claude talks to you")
+                    .setSingleChoiceItems(arrayOf("Soft — relaxed, friendly", "Balanced — short, warm, on your side",
+                        "Strict — firm, minimal words"), Prefs.tone(this)) { d, i -> Prefs.setTone(this, i); d.dismiss(); render() }
+                    .show()
+            },
             switchRow("Interrupt by talking", "Tapping the call screen always works", Prefs.voiceInterrupt(this)) { on ->
                 Prefs.setVoiceInterrupt(this, on)
             }
