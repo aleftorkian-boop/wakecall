@@ -59,6 +59,8 @@ class LiveCallActivity : Activity() {
     @Volatile private var setupDone = false
     @Volatile private var dropModelAudio = false
     @Volatile private var endRequested = false
+    private var endReason = ""
+    private var reconnects = 0
     private var allowVoiceInterrupt = true
 
     private var player: LivePlayer? = null
@@ -101,7 +103,7 @@ class LiveCallActivity : Activity() {
                 else connect()
             }
         }.start()
-        main.postDelayed({ if (!ended) { append("[time limit reached]"); hangUp(normal = true) } }, MAX_CALL_MS)
+        main.postDelayed({ if (!ended) { endReason = "time limit (12 min)"; hangUp(normal = true) } }, MAX_CALL_MS)
     }
 
     // ---------- UI ----------
@@ -158,7 +160,7 @@ class LiveCallActivity : Activity() {
 
         root.addView(TextView(this).apply {
             text = "Claude"; textSize = 34f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            if (mode == Scheduler.MODE_WAKE) EscapeHatch.attach(this) { hangUp(normal = false) }
+            if (mode == Scheduler.MODE_WAKE) EscapeHatch.attach(this) { endReason = "you held Claude to escape"; hangUp(normal = false) }
         })
         timerView = TextView(this).apply {
             text = when (mode) {
@@ -224,7 +226,7 @@ class LiveCallActivity : Activity() {
                 setTextColor(Color.parseColor("#7A818B")); gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(76)))
         } else {
-            hang.setOnClickListener { hangUp(normal = false) }
+            hang.setOnClickListener { endReason = "you hung up"; hangUp(normal = false) }
             root.addView(hang, LinearLayout.LayoutParams(dp(76), dp(76)))
         }
         setContentView(root)
@@ -381,7 +383,15 @@ class LiveCallActivity : Activity() {
             main.post {
                 if (ended) return@post
                 if (!setupDone) { modelIdx++; connect() }          // try the next model
-                else { append("[connection ended: ${why.take(80)}]"); hangUp(normal = endRequested) }
+                else if (endRequested) { endReason = "Claude ended it"; hangUp(normal = true) }
+                else if (mode == Scheduler.MODE_WAKE && reconnects < 3) {
+                    reconnects++
+                    try { mic?.stop() } catch (_: Exception) { }
+                    try { player?.release() } catch (_: Exception) { }
+                    mic = null; player = null
+                    status.text = "Reconnecting…"
+                    connect()
+                } else { endReason = "connection lost (${why.take(60)})"; hangUp(normal = false) }
             }
         }
     }
@@ -423,9 +433,18 @@ class LiveCallActivity : Activity() {
                 val name = call.optString("name")
                 when (name) {
                     "end_call" -> {
-                        endRequested = true
-                        sendToolResponse(w, id, name, JSONObject().put("ok", true))
-                        main.post { hangUpWhenQuiet() }
+                        val userTurns = turns.count { it.first == "Alef" && it.second.toString().trim().length > 3 }
+                        val elapsed = System.currentTimeMillis() - connectedAt
+                        if (mode == Scheduler.MODE_WAKE && (userTurns < 3 || elapsed < 60_000L)) {
+                            sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
+                                "Not allowed yet: this is a wake-up call. He isn't clearly awake. Keep going until he has " +
+                                "answered properly and said his first task and start time."))
+                        } else {
+                            endRequested = true
+                            endReason = "Claude ended it" + (call.optJSONObject("args")?.optString("reason")?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+                            sendToolResponse(w, id, name, JSONObject().put("ok", true))
+                            main.post { hangUpWhenQuiet() }
+                        }
                     }
                     "update_plan" -> {
                         val ins = call.optJSONObject("args")?.optString("instruction") ?: ""
@@ -484,7 +503,9 @@ class LiveCallActivity : Activity() {
         // Ask the voice to start talking right away.
         w.send(JSONObject().put("clientContent", JSONObject()
             .put("turns", JSONArray().put(JSONObject().put("role", "user")
-                .put("parts", JSONArray().put(JSONObject().put("text", "[The call just connected. Start talking now.]")))))
+                .put("parts", JSONArray().put(JSONObject().put("text",
+                    if (reconnects > 0) "[The connection dropped and came back. Continue the call from where it was — don't restart. Last part:\n${transcriptSnapshot.takeLast(800)}]"
+                    else "[The call just connected. Start talking now.]")))))
             .put("turnComplete", true)).toString())
     }
 
@@ -542,7 +563,7 @@ class LiveCallActivity : Activity() {
             else if (Scheduler.snoozeWake(this, 5, test))
                 Toast.makeText(this, "Hung up early. Calling back in 5 min.", Toast.LENGTH_LONG).show()
         }
-        val transcript = transcriptText()
+        val transcript = transcriptText() + "\n[Call ended: ${endReason.ifBlank { if (normal) "normally" else "unknown" }}]"
         val app = applicationContext
         val m = mode
         if (Prefs.apiKey(app).isNotBlank()) Thread { Manager.review(app, m, transcript) }.start()
@@ -563,7 +584,7 @@ class LiveCallActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (mode == Scheduler.MODE_WAKE) Toast.makeText(this, "Nice try. Hold 'hang up'.", Toast.LENGTH_SHORT).show()
-        else hangUp(normal = false)
+        else { endReason = "you pressed back"; hangUp(normal = false) }
     }
 
     // Wake-up call: leaving the screen (Home / power button) doesn't end it — it nags until he's back.
