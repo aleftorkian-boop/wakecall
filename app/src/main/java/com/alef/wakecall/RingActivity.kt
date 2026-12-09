@@ -141,6 +141,15 @@ class RingActivity : Activity() {
     }
 
     private fun startRinging() {
+        // A previous call can leave the phone in "call mode" (earpiece, call volume) — reset it so this rings out loud.
+        AudioRoute.leaveCall(this)
+        try {
+            val am = getSystemService(android.media.AudioManager::class.java)
+            val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM)
+            val want = if (mode == Scheduler.MODE_WAKE) max else (max * 0.8).toInt()
+            if (am.getStreamVolume(android.media.AudioManager.STREAM_ALARM) < want)
+                am.setStreamVolume(android.media.AudioManager.STREAM_ALARM, want, 0)
+        } catch (_: Exception) { }
         try {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
