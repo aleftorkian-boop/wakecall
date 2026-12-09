@@ -70,8 +70,16 @@ class MainActivity : Activity() {
         })
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
+        // Widget "Call" button
+        if (intent?.getStringExtra("action") == "call") { intent.removeExtra("action"); callNow() }
+        Widgets.refresh(this)
         NotionSync.syncAsync(this)
         val app = applicationContext
         // A review that failed before this version existed: queue the latest call for a retry.

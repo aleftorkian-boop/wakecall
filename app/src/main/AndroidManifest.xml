@@ -59,6 +59,14 @@
 
         <service android:name=".OfflineJob" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".AthenaWidget" android:exported="true" android:label="Athena">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/athena_widget_main" />
+        </receiver>
+        <receiver android:name=".AthenaWidgetSmall" android:exported="true" android:label="Call Athena">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/athena_widget_small" />
+        </receiver>
         <receiver android:name=".AlarmReceiver" android:exported="false" />
         <receiver android:name=".SyncReceiver" android:exported="false" />
 

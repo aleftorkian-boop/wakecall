@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_main_desc">Now, next call, top task, call and message</string>
+    <string name="widget_small_desc">One tap to call Athena</string>
+</resources>

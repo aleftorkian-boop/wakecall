@@ -63,7 +63,7 @@ object Prefs {
         p(c).edit().putString("changes", trimmed.toString()).apply()
     }
     fun plan(c: Context) = p(c).getString("plan", "") ?: ""
-    fun setPlan(c: Context, v: String) = p(c).edit().putString("plan", v.trim().take(600)).apply()
+    fun setPlan(c: Context, v: String) { p(c).edit().putString("plan", v.trim().take(1200)).apply(); Widgets.refresh(c) }
     fun plannedEnabled(c: Context) = p(c).getBoolean("plannedEnabled", true)
     fun setPlannedEnabled(c: Context, v: Boolean) = p(c).edit().putBoolean("plannedEnabled", v).apply()
     fun plannedCalls(c: Context): List<Pair<Long, String>> = try {
@@ -82,6 +82,7 @@ object Prefs {
         val a = JSONArray()
         (mine + others).sortedBy { it.first }.forEach { a.put(JSONObject().put("at", it.first).put("why", it.second)) }
         p(c).edit().putString("planned", a.toString()).apply()
+        Widgets.refresh(c)
     }
     // ---- call transcripts + chat bridge ----
     fun callLog(c: Context): JSONArray = try { JSONArray(p(c).getString("callLog", "[]")) } catch (_: Exception) { JSONArray() }
@@ -115,6 +116,7 @@ object Prefs {
     fun addPromises(c: Context, kept: Int, broken: Int) {
         val s = (promiseLog(c) + "k".repeat(kept.coerceIn(0, 5)) + "b".repeat(broken.coerceIn(0, 5))).takeLast(20)
         p(c).edit().putString("promiseLog", s).apply()
+        Widgets.refresh(c)
     }
     /** 0 easy, 1 normal, 2 tight — from the last 10 promise outcomes. */
     fun pressure(c: Context): Int {
@@ -210,7 +212,7 @@ object Prefs {
     fun setTtsExhausted(c: Context, v: String) = p(c).edit().putString("ttsExhausted", v).apply()
 
     fun tasks(c: Context) = p(c).getString("tasks", "[]") ?: "[]"
-    fun setTasks(c: Context, json: String) = p(c).edit().putString("tasks", json).apply()
+    fun setTasks(c: Context, json: String) { p(c).edit().putString("tasks", json).apply(); Widgets.refresh(c) }
     fun liveModel(c: Context) = p(c).getString("liveModel", "") ?: ""
     fun setLiveModel(c: Context, m: String) = p(c).edit().putString("liveModel", m).apply()
 
