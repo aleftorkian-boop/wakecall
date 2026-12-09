@@ -443,7 +443,12 @@ class LiveCallActivity : Activity() {
                         val elapsed = System.currentTimeMillis() - connectedAt
                         val why = call.optJSONObject("args")?.optString("reason") ?: ""
                         val busy = Regex("busy|driving|class|later|he asked|he wants|مشغول|کلاس", RegexOption.IGNORE_CASE).containsMatchIn(why)
-                        if (mode != Scheduler.MODE_WAKE && mode != Scheduler.MODE_CALL && !busy && userTurns < 4 && elapsed < 150_000L) {
+                        val lastHim = turns.lastOrNull { it.first == "Alef" }?.second?.toString() ?: ""
+                        val bye = Regex("bye|goodbye|hang up|later|leave me|enough|go now|خداحافظ|فعلا|بای|قطع کن|بسه|برو|görüşürüz|hoşça|kapat", RegexOption.IGNORE_CASE).containsMatchIn(lastHim)
+                        if (mode == Scheduler.MODE_CALL && !bye) {
+                            sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
+                                "He called you and hasn't said goodbye. Keep talking with him; end only after he says bye or asks you to hang up."))
+                        } else if (mode != Scheduler.MODE_WAKE && mode != Scheduler.MODE_CALL && !busy && userTurns < 4 && elapsed < 150_000L) {
                             sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
                                 "Too early. You haven't covered enough: ask whether anything changed or is new today/this week, " +
                                 "and follow up on any vague answer. If he clearly wants to go or is busy, call end_call again with reason 'busy'."))
