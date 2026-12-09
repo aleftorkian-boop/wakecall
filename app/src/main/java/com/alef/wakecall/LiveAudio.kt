@@ -18,6 +18,7 @@ class LivePlayer(private val rate: Int = 24000) {
     @Volatile private var running = true
     @Volatile private var playingUntil = 0L
     @Volatile private var gen = 0
+    private var lastEnd = 0L
     private val bytesPerMs = rate * 2 / 1000.0
     private val track: AudioTrack
 
@@ -37,7 +38,18 @@ class LivePlayer(private val rate: Int = 24000) {
         Thread {
             try {
                 while (running) {
-                    val b = queue.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                    var b = queue.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                    if (System.currentTimeMillis() > lastEnd + 150) {           // starting after silence → prebuffer
+                        val out = java.io.ByteArrayOutputStream(); out.write(b)
+                        val t0 = System.currentTimeMillis()
+                        while (out.size() < (bytesPerMs * 250).toInt() && System.currentTimeMillis() - t0 < 350) {
+                            val more = queue.poll(30, TimeUnit.MILLISECONDS) ?: continue
+                            out.write(more)
+                        }
+                        b = out.toByteArray()
+                        lastEnd = System.currentTimeMillis()
+                    }
+                    lastEnd = max(lastEnd, System.currentTimeMillis()) + (b.size / bytesPerMs).toLong()
                     val g = gen
                     var off = 0
                     while (off < b.size && running && g == gen) {

@@ -435,7 +435,13 @@ class LiveCallActivity : Activity() {
                     "end_call" -> {
                         val userTurns = turns.count { it.first == "Alef" && it.second.toString().trim().length > 3 }
                         val elapsed = System.currentTimeMillis() - connectedAt
-                        if (mode == Scheduler.MODE_WAKE && (userTurns < 3 || elapsed < 60_000L)) {
+                        val why = call.optJSONObject("args")?.optString("reason") ?: ""
+                        val busy = Regex("busy|driving|class|later|he asked|he wants|مشغول|کلاس", RegexOption.IGNORE_CASE).containsMatchIn(why)
+                        if (mode != Scheduler.MODE_WAKE && mode != Scheduler.MODE_CALL && !busy && userTurns < 4 && elapsed < 150_000L) {
+                            sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
+                                "Too early. You haven't covered enough: ask whether anything changed or is new today/this week, " +
+                                "and follow up on any vague answer. If he clearly wants to go or is busy, call end_call again with reason 'busy'."))
+                        } else if (mode == Scheduler.MODE_WAKE && (userTurns < 3 || elapsed < 60_000L)) {
                             sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
                                 "Not allowed yet: this is a wake-up call. He isn't clearly awake. Keep going until he has " +
                                 "answered properly and said his first task and start time."))
