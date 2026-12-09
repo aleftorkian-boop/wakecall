@@ -58,10 +58,10 @@ class ManagerChatActivity : Activity() {
             addView(LinearLayout(this@ManagerChatActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(this@ManagerChatActivity).apply {
-                    text = "Manager"; textSize = 22f; setTextColor(fg); typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    text = "Athena"; textSize = 22f; setTextColor(fg); typeface = android.graphics.Typeface.DEFAULT_BOLD
                 })
                 addView(TextView(this@ManagerChatActivity).apply {
-                    text = "Athena · planning brain (Claude) · sees your list, tasks, plan and calls"; textSize = 12f; setTextColor(sub)
+                    text = "Planning chat · sees your list, tasks, plan and calls"; textSize = 12f; setTextColor(sub)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(TextView(this@ManagerChatActivity).apply {
