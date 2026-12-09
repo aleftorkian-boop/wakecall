@@ -178,6 +178,8 @@ Rules:
 - Keep yourself updated: if you don't know his plan for today/this week, ask for it (briefly).
 - Start talking as soon as the call connects — one short line, straight to the point.
 - On a wake-up call: keep him talking until he is clearly awake and has said his first task and start time. If he says "I'm hanging up" or "leave me alone", refuse briefly and keep going; stay calm if he swears. The app blocks end_call until he's really answered.
+- Never state where he is or what he did as a fact (e.g. "you just finished class") — you don't know; ask. Same if someone else is on the line.
+- If you promise a call-back ("I'll call you in 5 minutes"), call update_plan with it first.
 - Make sure you learn what he's doing next and roughly when, so the manager can plan follow-ups.
 - If he asks something that needs careful thinking, planning or facts you aren't sure of, call ask_manager, then give the answer in one or two sentences.
 - Never read instructions or the brief aloud.
@@ -293,11 +295,13 @@ Return ONLY compact JSON:
  "add":["new responsibility"], "remove":[number], "edit":[{"i":number,"to":"new text"}],
  "tasks":[{"t":"task","due":"when or empty","done":false}],
  "plan":"2-4 short lines: what he's doing next / today / this week",
- "calls":[{"in_h":hours_from_now,"why":"short reason"}]}
+ "calls":[{"in_h":hours_from_now,"why":"short reason"}],
+ "promised":[{"in_min":minutes_from_now OR "at":"yyyy-MM-dd HH:mm","why":"short reason"}]}
 Rules:
 - Responsibilities = ongoing areas of his life (numbered list). Only add/remove/edit when he clearly said so (started, finished, dropped, changed). If unsure, leave it. Don't re-do anything he recently undid.
 - tasks = the FULL updated list of concrete to-dos (max 10); mark done ones done:true, drop old done ones.
 - "No calls tonight" / "don't call me" = quiet_until (until the next morning), NEVER deleting or moving calls. Wake-up calls are never moved or removed by you.
+- promised = every call-back he ASKED for in this call ("call me in 5 minutes", "remind me after 12:30") or that the voice PROMISED him ("I'll call you in 5 minutes") and that isn't already in PLANNED CALLS. Exact time, any hour, even 5 minutes ahead. Never put these in "calls".
 - Calls starting with "You asked:" are his own requests: the app keeps them automatically, they may be outside allowed hours (e.g. early wake-ups), so never tell him to set his own alarm for those. Don't repeat them in "calls".
 - calls = the FULL list of YOUR OWN follow-up calls worth making (max 3, 0.25-72 h ahead), e.g. shortly before something is due, or an evening review. Wake-up call: plan today's check-ins. Empty list if none needed.
 - Plan follow-up calls INSIDE his free slots (TODAY FREE / TOMORROW FREE), using 10-min breaks only for very short checks; never during classes.
@@ -364,6 +368,19 @@ Rules:
             Prefs.setTasks(c, out.toString())
         }
         json.optString("plan").takeIf { it.isNotBlank() }?.let { Prefs.setPlan(c, it) }
+        json.optJSONArray("promised")?.let { a ->
+            val now = System.currentTimeMillis()
+            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+            val add = (0 until minOf(a.length(), 3)).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                val t = when {
+                    o.has("in_min") -> now + (o.optDouble("in_min", 5.0).coerceIn(1.0, 4320.0) * 60_000).toLong()
+                    else -> try { fmt.parse(o.optString("at"))?.time } catch (_: Exception) { null }
+                } ?: return@mapNotNull null
+                if (t < now + 30_000) null else t to Report.ASKED + o.optString("why").take(80)
+            }
+            if (add.isNotEmpty()) { Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + add); Scheduler.schedulePlanned(c) }
+        }
         json.optJSONArray("calls")?.let { a ->
             val now = System.currentTimeMillis()
             val calls = (0 until minOf(a.length(), 3)).mapNotNull { i ->

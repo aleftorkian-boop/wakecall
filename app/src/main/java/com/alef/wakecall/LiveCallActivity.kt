@@ -420,11 +420,11 @@ class LiveCallActivity : Activity() {
             sc.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
                 for (i in 0 until parts.length()) {
                     val inline = parts.getJSONObject(i).optJSONObject("inlineData") ?: continue
-                    if (!dropModelAudio) player?.write(Base64.decode(inline.optString("data"), Base64.DEFAULT))
+                    if (!dropModelAudio && !endRequested) player?.write(Base64.decode(inline.optString("data"), Base64.DEFAULT))
                 }
             }
             sc.optJSONObject("inputTranscription")?.optString("text")?.let { t -> main.post { addTranscript("Alef", t) } }
-            sc.optJSONObject("outputTranscription")?.optString("text")?.let { t -> main.post { addTranscript("Voice", t) } }
+            if (!endRequested) sc.optJSONObject("outputTranscription")?.optString("text")?.let { t -> main.post { addTranscript("Voice", t) } }
             if (sc.optBoolean("turnComplete")) {
                 dropModelAudio = false
                 main.post { if (!ended) status.text = "" }
