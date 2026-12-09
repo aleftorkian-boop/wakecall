@@ -99,16 +99,25 @@ class CallHistoryActivity : Activity() {
         title.textSize = 16f
         list.removeAllViews()
         // Lines look like "Alef: …" or "Voice: …" / "Claude: …"; continuation lines join the previous bubble.
-        val turns = mutableListOf<Pair<Boolean, StringBuilder>>()
+        val turns = mutableListOf<Pair<Int, StringBuilder>>() // 1 = him, 0 = Claude, 2 = system note
         o.optString("text").lines().forEach { line ->
             val me = line.startsWith("Alef:")
             val other = line.startsWith("Voice:") || line.startsWith("Claude:")
             when {
-                me || other -> turns.add(me to StringBuilder(line.substringAfter(":").trim()))
+                me || other -> turns.add((if (me) 1 else 0) to StringBuilder(line.substringAfter(":").trim()))
+                line.trim().startsWith("[") -> turns.add(2 to StringBuilder(line.trim().trim('[', ']')))
                 line.isNotBlank() && turns.isNotEmpty() -> turns.last().second.append(" ").append(line.trim())
             }
         }
-        turns.forEach { (me, t) ->
+        turns.forEach { (kind, t) ->
+            if (kind == 2) {
+                list.addView(TextView(this).apply {
+                    text = t.toString(); textSize = 13f; setTextColor(Color.parseColor("#7FD1B9"))
+                    gravity = Gravity.CENTER; setPadding(dp(8), dp(10), dp(8), dp(4))
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                return@forEach
+            }
+            val me = kind == 1
             list.addView(TextView(this).apply {
                 text = t.toString(); textSize = 15f; setLineSpacing(0f, 1.15f); setTextIsSelectable(true)
                 setTextColor(if (me) Color.WHITE else fg)
