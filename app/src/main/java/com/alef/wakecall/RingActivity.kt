@@ -107,11 +107,13 @@ class RingActivity : Activity() {
             setPadding(dp(16), dp(8), dp(16), 0)
         })
         val middle = android.widget.FrameLayout(this)
-        middle.addView(TextView(this).apply {
-            text = "A"; textSize = 60f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            background = circle(Color.parseColor("#7A6CF0"))
-        }, android.widget.FrameLayout.LayoutParams(dp(144), dp(144), Gravity.CENTER))
+        middle.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.athena_owl)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            background = circle(Color.parseColor("#1F2035"))
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }, android.widget.FrameLayout.LayoutParams(dp(168), dp(168), Gravity.CENTER))
         root.addView(middle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
