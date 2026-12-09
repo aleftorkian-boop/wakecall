@@ -49,7 +49,12 @@ object NotionSync {
         }
         http.newCall(b.build()).execute().use { r ->
             val txt = r.body?.string() ?: ""
-            if (!r.isSuccessful) throw RuntimeException("Notion ${r.code}: ${txt.take(160)}")
+            if (!r.isSuccessful) throw RuntimeException(when (r.code) {
+                401 -> "key rejected — copy the API token again (starts with ntn_) and paste it in Integration key"
+                404 -> "page not shared — on the WakeCall page in Notion: ••• → Connections → add WakeCall"
+                400 -> "bad page link — paste the link of the WakeCall page (Share → Copy link)"
+                else -> "Notion ${r.code}: ${txt.take(140)}"
+            })
             return JSONObject(txt)
         }
     }
