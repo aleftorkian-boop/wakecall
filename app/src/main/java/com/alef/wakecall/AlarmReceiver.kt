@@ -21,6 +21,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 Scheduler.schedulePlanned(c); return
             }
             Prefs.setCurrentReason(c, reason)
+            if (!Offline.online(c)) { Offline.hold(c, Scheduler.MODE_PLANNED, reason); return }
             RingActivity.showIncoming(c, Scheduler.MODE_PLANNED, false)
             return
         }
@@ -56,6 +57,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 if (Prefs.wakeEnabled(c)) Scheduler.scheduleWake(c)
             }
         }
+        if (!test && !Offline.online(c)) { Offline.hold(c, mode, Prefs.currentReason(c)); return }
         RingActivity.showIncoming(c, mode, test)
     }
 }

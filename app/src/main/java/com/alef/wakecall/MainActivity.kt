@@ -140,6 +140,13 @@ class MainActivity : Activity() {
         cardOf(section("Today"), row("Now", nowLine) { showWeek() },
             note("Free: " + freeLine.ifBlank { "nothing left today" }))
 
+        // A call that was due while offline
+        Offline.status(this)?.let { st ->
+            if (Offline.online(this)) { Offline.deliver(this) }
+            else cardOf(section("Missed — no internet"), note("$st. It will ring as soon as you're online."),
+                row("Drop it", "✗") { Offline.clear(this); render() })
+        }
+
         // Upcoming calls
         val upcoming = upcomingCalls()
         cardOf(*(listOf<View>(section("Coming up")) + if (upcoming.isEmpty())

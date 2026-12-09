@@ -391,7 +391,13 @@ class LiveCallActivity : Activity() {
                     mic = null; player = null
                     status.text = "Reconnecting…"
                     connect()
-                } else { endReason = "connection lost (${why.take(60)})"; hangUp(normal = false) }
+                } else {
+                    endReason = "connection lost (${why.take(60)})"
+                    // Dropped before a real talk happened: ring again once he's back online.
+                    if (mode != Scheduler.MODE_CALL && turns.count { it.first == "Alef" } < 3)
+                        Offline.hold(applicationContext, mode, Prefs.currentReason(applicationContext))
+                    hangUp(normal = false)
+                }
             }
         }
     }
