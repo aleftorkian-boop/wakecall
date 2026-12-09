@@ -61,7 +61,7 @@ class ManagerChatActivity : Activity() {
                     text = "Manager"; textSize = 22f; setTextColor(fg); typeface = android.graphics.Typeface.DEFAULT_BOLD
                 })
                 addView(TextView(this@ManagerChatActivity).apply {
-                    text = "Claude · sees your list, tasks, plan and calls"; textSize = 12f; setTextColor(sub)
+                    text = "Athena · planning brain (Claude) · sees your list, tasks, plan and calls"; textSize = 12f; setTextColor(sub)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(TextView(this@ManagerChatActivity).apply {

@@ -70,7 +70,7 @@ class CallService : Service() {
             nm.createNotificationChannel(NotificationChannel(CH, "Call in progress", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, CH)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
-            .setContentTitle("Call with Claude in progress")
+            .setContentTitle("Call with Athena in progress")
             .setContentText("Tap to return to the call")
             .setOngoing(true)
             .setContentIntent(openCall())
@@ -112,7 +112,7 @@ class CallService : Service() {
     private fun popCallScreen() {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(RingActivity.CHANNEL) == null)
-            nm.createNotificationChannel(NotificationChannel(RingActivity.CHANNEL, "Incoming Claude calls",
+            nm.createNotificationChannel(NotificationChannel(RingActivity.CHANNEL, "Incoming Athena calls",
                 NotificationManager.IMPORTANCE_HIGH))
         val n = Notification.Builder(this, RingActivity.CHANNEL)
             .setSmallIcon(android.R.drawable.sym_call_incoming)

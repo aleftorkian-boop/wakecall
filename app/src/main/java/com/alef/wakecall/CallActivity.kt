@@ -127,7 +127,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(40, 60, 40, 40)
         }
         root.addView(TextView(this).apply {
-            text = "Claude"; setTextColor(Color.WHITE); textSize = 34f; gravity = Gravity.CENTER
+            text = "Athena"; setTextColor(Color.WHITE); textSize = 34f; gravity = Gravity.CENTER
             if (mode == Scheduler.MODE_WAKE) EscapeHatch.attach(this) { hangUp(byClaude = false) }
         })
         status = TextView(this).apply {
@@ -200,7 +200,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun askClaude() {
         if (ended) return
-        status.text = "Claude is thinking…"
+        status.text = "Athena is thinking…"
         val system = Claude.systemPrompt(this, mode)
         val snapshot = msgs.toList()
         val app = applicationContext
@@ -221,7 +221,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         val text = reply.replace("[END]", "").trim()
         msgs.add("assistant" to (text.ifBlank { "…" }))
         append("Claude: $text")
-        status.text = "Claude is talking…"
+        status.text = "Athena is talking…"
         speak(text.ifBlank { "Okay." }, if (endsCall) "end" else "turn")
     }
 
@@ -260,7 +260,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     private fun onSpeechStarted(id: String?) {
         if (ended || !isCurrent(id) || !speaking) return
         if (id!!.startsWith("turn")) {
-            status.text = "Claude is talking… (tap or talk to interrupt)"
+            status.text = "Athena is talking… (tap or talk to interrupt)"
             if (cloud) {
                 voice.setMode(if (Prefs.voiceInterrupt(this)) VoiceInput.Mode.SPEAKING else VoiceInput.Mode.SPEAKING_NO_BARGE)
             } else if (Prefs.voiceInterrupt(this) &&
@@ -450,7 +450,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         if (mode == Scheduler.MODE_WAKE) {
             if (byClaude) Scheduler.cancelSnooze(this)
             else if (Scheduler.snoozeWake(this, 5, test))
-                Toast.makeText(this, "Hung up early. Claude calls back in 5 min.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Hung up early. Athena calls back in 5 min.", Toast.LENGTH_LONG).show()
         }
         saveNote()
         finish()

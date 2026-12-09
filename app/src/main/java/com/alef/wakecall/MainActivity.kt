@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private val sub = Color.parseColor("#9AA0A6")
     private val green = Color.parseColor("#2E9D5B")
     private val amber = Color.parseColor("#F2B84B")
+    private val accent = Color.parseColor("#9B8CFF")
 
     private lateinit var content: LinearLayout
     private var previewTts: TextToSpeech? = null
@@ -50,9 +51,23 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(28), dp(18), dp(40))
+            setPadding(dp(18), dp(26), dp(18), dp(28))
         }
-        setContentView(ScrollView(this).apply { setBackgroundColor(bg); addView(content) })
+        scroll = ScrollView(this).apply { setBackgroundColor(bg); addView(content) }
+        tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor("#12151A"))
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        window.navigationBarColor = Color.parseColor("#12151A")
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(View(this@MainActivity).apply { setBackgroundColor(line) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
+            addView(tabBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        })
     }
 
     override fun onResume() {
@@ -76,16 +91,27 @@ class MainActivity : Activity() {
     // ---------- screen ----------
 
     private var settingsOpen = false
+    private var tab = 0
+    private var planOpen = false
+    private lateinit var scroll: ScrollView
+    private lateinit var tabBar: LinearLayout
     private val timeFmt get() = SimpleDateFormat("EEE HH:mm", Locale.US)
 
     private fun render() {
         content.removeAllViews()
-        if (settingsOpen) renderSettings() else renderHome()
+        tabBar.visibility = if (settingsOpen) View.GONE else View.VISIBLE
+        if (settingsOpen) renderSettings()
+        else {
+            when (tab) { 0 -> renderToday(); 1 -> renderTasks(); 2 -> renderLife(); else -> renderLog() }
+            buildTabs()
+        }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (settingsOpen) { settingsOpen = false; render() } else super.onBackPressed()
+        if (settingsOpen) { settingsOpen = false; render() }
+        else if (tab != 0) { tab = 0; render() }
+        else super.onBackPressed()
     }
 
     private fun topBar(title: String, icon: String, onIcon: () -> Unit) {
@@ -102,107 +128,204 @@ class MainActivity : Activity() {
 
     // ---------- home ----------
 
-    private fun renderHome() {
-        topBar("WakeCall", "⚙") { settingsOpen = true; render() }
-        content.addView(text(nextCallLine(), 14f, sub).apply { setPadding(0, dp(2), 0, dp(20)) })
+    // ---------- tabs ----------
 
-        content.addView(TextView(this).apply {
-            text = "📞   Call Claude"
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            background = rounded(green, 32)
-            setOnClickListener { callNow() }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)))
+    private fun buildTabs() {
+        tabBar.removeAllViews()
+        val open = allTasks().count { !it.third }
+        listOf("⌂" to "Today", "✓" to "Tasks${if (open > 0) " $open" else ""}", "◎" to "Life", "≡" to "Log")
+            .forEachIndexed { i, (icon, label) ->
+                val on = i == tab
+                tabBar.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(6), 0, dp(6))
+                    isClickable = true
+                    setOnClickListener { if (tab != i) { tab = i; render(); scroll.scrollTo(0, 0) } }
+                    addView(text(icon, 20f, if (on) accent else sub).apply { gravity = Gravity.CENTER })
+                    addView(text(label, 12f, if (on) accent else sub, bold = on).apply { gravity = Gravity.CENTER })
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
+    }
 
-        content.addView(TextView(this).apply {
-            text = "💬   Talk to the manager"
-            textSize = 17f
-            setTextColor(fg)
-            gravity = Gravity.CENTER
-            background = rounded(card, 28)
-            setOnClickListener { startActivity(Intent(this@MainActivity, ManagerChatActivity::class.java)) }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(10) })
+    private fun pageTitle(t: String, subtitle: String? = null) {
+        content.addView(text(t, 28f, fg, bold = true))
+        subtitle?.let { content.addView(text(it, 14f, sub).apply { setPadding(0, dp(2), 0, dp(6)) }) }
+    }
+
+    private fun greeting(): String {
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return when (h) {
+            in 5..11 -> "Good morning, Alef"
+            in 12..16 -> "Good afternoon, Alef"
+            in 17..22 -> "Good evening, Alef"
+            else -> "Up late again, Alef"
+        }
+    }
+
+    // ---------- Today ----------
+
+    private fun renderToday() {
+        // Header
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(text(greeting(), 14f, sub))
+                addView(text("ATHENA", 30f, fg, bold = true).apply { letterSpacing = 0.12f })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(text("⚙", 24f, sub).apply {
+                setPadding(dp(14), dp(6), dp(4), dp(6)); setOnClickListener { settingsOpen = true; render() }
+            })
+        })
+
+        // Next call (hero)
+        val upcoming = upcomingCalls()
+        val next = upcoming.firstOrNull()
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#2A2550"), Color.parseColor("#17192A"))).apply { cornerRadius = dp(24).toFloat() }
+            addView(text("NEXT CALL", 12f, Color.parseColor("#B9B2F5"), bold = true).apply { letterSpacing = 0.1f })
+            if (next == null) {
+                addView(text("Nothing planned", 22f, fg, bold = true).apply { setPadding(0, dp(6), 0, 0) })
+            } else {
+                addView(text(SimpleDateFormat("EEE HH:mm", Locale.US).format(Date(next.first)), 30f, fg, bold = true)
+                    .apply { setPadding(0, dp(4), 0, 0) })
+                addView(text(next.second.removePrefix(Report.ASKED).removePrefix(Report.AUTO), 15f, Color.parseColor("#D6D3F5"))
+                    .apply { setPadding(0, dp(2), 0, 0); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+            }
+            val q = Prefs.quietUntil(this@MainActivity)
+            if (q > System.currentTimeMillis())
+                addView(text("Quiet until ${timeFmt.format(Date(q))}", 13f, amber).apply { setPadding(0, dp(8), 0, 0) })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
+
+        // Actions
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(TextView(this@MainActivity).apply {
+                text = "📞  Call"; textSize = 17f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER; background = rounded(green, 26); setOnClickListener { callNow() }
+            }, LinearLayout.LayoutParams(0, dp(56), 1f).apply { rightMargin = dp(6) })
+            addView(TextView(this@MainActivity).apply {
+                text = "💬  Message"; textSize = 17f; setTextColor(fg)
+                gravity = Gravity.CENTER; background = rounded(card, 26)
+                setOnClickListener { startActivity(Intent(this@MainActivity, ManagerChatActivity::class.java)) }
+            }, LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(6) })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
 
         if (needsSetup()) setupCard()
+        alerts()
 
-        // Something Claude (via Notion) wants to change in settings
+        // Now + free time
+        val (nowLine, freeLine) = Schedule.todaySummary(this)
+        cardOf(section("Right now", "Week ›") { showWeek() }, note(nowLine),
+            text("Free: " + freeLine.ifBlank { "nothing left today" }, 13f, sub).apply { setPadding(dp(16), 0, dp(16), dp(14)) })
+
+        // Later calls
+        if (upcoming.size > 1) cardOf(*(listOf<View>(section("Later")) + upcoming.drop(1).take(3).map { (t, why) ->
+            row(timeFmt.format(Date(t)), why.removePrefix(Report.ASKED).removePrefix(Report.AUTO)) {}
+        }).toTypedArray())
+
+        // Up next: top open tasks
+        val open = allTasks().filter { !it.third }
+        if (open.isNotEmpty()) {
+            val rows = mutableListOf<View>(section("Up next", "All ›") { tab = 1; render(); scroll.scrollTo(0, 0) })
+            open.take(3).forEach { (i, label, _) -> rows.add(taskRow(label, false) { confirmTask(i, label, true) }) }
+            cardOf(*rows.toTypedArray())
+        }
+
+        // Plan (collapsed)
+        Prefs.plan(this).takeIf { it.isNotBlank() }?.let { plan ->
+            val lines = plan.lines().filter { it.isNotBlank() }
+            val short = planOpen || lines.size <= 3
+            cardOf(section("Plan", if (lines.size > 3) (if (planOpen) "Less" else "More") else null) { planOpen = !planOpen; render() },
+                note(if (short) lines.joinToString("\n") else lines.take(3).joinToString("\n") + " …"))
+        }
+    }
+
+    /** Things that need him: settings change requests and calls waiting for internet. */
+    private fun alerts() {
         Prefs.pendingUpdate(this).takeIf { it.isNotBlank() }?.let { raw ->
             val p = Report.parse(Report.MARK + raw)
-            if (p != null) cardOf(section("Claude wants to change"), note(p.summary),
+            if (p != null) cardOf(section("Athena wants to change"), note(p.summary),
                 row("Allow", "✓") { Report.apply(this, p); Prefs.setPendingUpdate(this, ""); render() },
                 row("Deny", "✗") { Prefs.setPendingUpdate(this, ""); render() })
         }
-
-        // Today: where he is + free time
-        val (nowLine, freeLine) = Schedule.todaySummary(this)
-        cardOf(section("Today"), row("Now", nowLine) { showWeek() },
-            note("Free: " + freeLine.ifBlank { "nothing left today" }))
-
-        // A call that was due while offline
         Offline.status(this)?.let { st ->
             if (Offline.online(this)) { Offline.deliver(this) }
             else cardOf(section("Missed — no internet"), note("$st. It will ring as soon as you're online."),
                 row("Drop it", "✗") { Offline.clear(this); render() })
         }
+    }
 
-        // Upcoming calls
-        val upcoming = upcomingCalls()
-        cardOf(*(listOf<View>(section("Coming up")) + if (upcoming.isEmpty())
-            listOf(note("Nothing planned. Claude plans calls after each conversation; turn on the wake-up call in ⚙."))
-        else upcoming.map { (t, why) -> row(timeFmt.format(Date(t)), why) {} }).toTypedArray())
+    // ---------- Tasks ----------
 
-        // Plan
-        Prefs.plan(this).takeIf { it.isNotBlank() }?.let {
-            cardOf(section("Claude's plan"), note(it))
-        }
-
-        // Tasks: ○ open (tap to finish, with confirm), ✓ done (tap to reopen)
+    private fun renderTasks() {
         val all = allTasks()
         val open = all.filter { !it.third }
         val done = all.filter { it.third }
-        val taskRows = mutableListOf<View>(section("Tasks"))
-        if (open.isEmpty()) taskRows.add(note("No open tasks. Claude adds them from your calls."))
-        open.forEach { (i, label, _) -> taskRows.add(taskRow(label, false) { confirmTask(i, label, true) }) }
+        pageTitle("Tasks", "${open.size} open · tap one to finish it")
+        val rows = mutableListOf<View>(section("Open"))
+        if (open.isEmpty()) rows.add(note("Nothing open. Athena adds tasks from your calls and chats."))
+        open.forEach { (i, label, _) -> rows.add(taskRow(label, false) { confirmTask(i, label, true) }) }
+        cardOf(*rows.toTypedArray())
         if (done.isNotEmpty()) {
-            taskRows.add(section("Done"))
-            done.takeLast(5).forEach { (i, label, _) -> taskRows.add(taskRow(label, true) { confirmTask(i, label, false) }) }
+            val d = mutableListOf<View>(section("Done"))
+            done.takeLast(8).reversed().forEach { (i, label, _) -> d.add(taskRow(label, true) { confirmTask(i, label, false) }) }
+            cardOf(*d.toTypedArray())
         }
-        cardOf(*taskRows.toTypedArray())
+    }
 
-        // Responsibilities
+    // ---------- Life ----------
+
+    private fun renderLife() {
+        pageTitle("Life", "What Athena knows and keeps track of")
+        val (nowLine, _) = Schedule.todaySummary(this)
+        cardOf(section("Schedule"), row("This week", "Open ›") { showWeek() }, note(nowLine))
+        Report.absencesText(this).takeIf { it.isNotBlank() }?.let { cardOf(section("Absences"), note(it.trim())) }
         val resp = Prefs.respList(this)
         val respRows = mutableListOf<View>(section("Responsibilities", "+ Add") { editResp(-1) })
         resp.forEachIndexed { i, r -> respRows.add(row(r, "›") { editResp(i) }) }
-        if (resp.isEmpty()) respRows.add(note("Empty. Tell Claude on a call, or tap + Add."))
+        if (resp.isEmpty()) respRows.add(note("Empty. Tell Athena on a call, or tap + Add."))
         cardOf(*respRows.toTypedArray())
+    }
 
-        // Claude's changes (undo)
+    // ---------- Log ----------
+
+    private fun renderLog() {
+        pageTitle("Log", "Calls, notes and what Athena changed")
+        val upcoming = upcomingCalls()
+        cardOf(*(listOf<View>(section("Coming up")) + if (upcoming.isEmpty())
+            listOf(note("Nothing planned. Athena plans calls after each conversation."))
+        else upcoming.map { (t, why) -> row(timeFmt.format(Date(t)), why.removePrefix(Report.ASKED).removePrefix(Report.AUTO)) {} }).toTypedArray())
+
+        cardOf(
+            row("Call history", "${Prefs.callLog(this).length()} calls ›") {
+                startActivity(Intent(this@MainActivity, CallHistoryActivity::class.java)) },
+            row("Call notes", notesSummary()) { showNotes() })
+
         val log = Prefs.changes(this)
         if (log.length() > 0) {
-            val rows = mutableListOf<View>(section("Changes by Claude"))
+            val rows = mutableListOf<View>(section("Changes by Athena"))
             for (i in log.length() - 1 downTo maxOf(0, log.length() - 6)) {
                 val o = log.getJSONObject(i)
-                val src = if (o.optString("by") == "chat") "  (from chat)" else ""
                 val label = when (o.optString("k")) {
                     "add" -> "+ ${o.optString("a")}"
                     "remove" -> "− ${o.optString("a")}"
                     else -> "✎ ${o.optString("b")}"
-                } + src
+                }
                 if (o.optBoolean("undone")) rows.add(row(label, "undone") {})
                 else rows.add(row(label, "Undo") { confirmUndo(i, label) })
             }
             cardOf(*rows.toTypedArray())
         }
 
-        cardOf(
-            row("Call history", "${Prefs.callLog(this).length()} calls") {
-                startActivity(Intent(this@MainActivity, CallHistoryActivity::class.java)) },
-            row("Call notes", notesSummary()) { showNotes() },
-            row("Send report to Claude chat", "Share") { shareReport() },
-            row("Import update from Claude chat", "Paste") { importUpdate() }
-        )
+        cardOf(section("Claude chat bridge"),
+            row("Send report to Claude", "Share") { shareReport() },
+            row("Import update from Claude", "Paste") { importUpdate() })
     }
 
     private fun shareReport() {
@@ -353,7 +476,7 @@ class MainActivity : Activity() {
         )
 
         cardOf(
-            switchRow("Calls planned by Claude", "Follow-ups at the right time, with a reason", Prefs.plannedEnabled(this)) { on ->
+            switchRow("Calls planned by Athena", "Follow-ups at the right time, with a reason", Prefs.plannedEnabled(this)) { on ->
                 Prefs.setPlannedEnabled(this, on); reschedule()
             },
             switchRow("Random surprise check-ins", "Extra calls at unpredictable times", Prefs.checkEnabled(this)) { on ->
@@ -370,7 +493,7 @@ class MainActivity : Activity() {
             row("Backup phone voice", prettyVoice(Prefs.voice(this))) { chooseVoice() },
             row("Language", langName) { chooseLanguage() },
             row("Tone", listOf("Soft", "Balanced", "Strict")[Prefs.tone(this)]) {
-                AlertDialog.Builder(this).setTitle("How Claude talks to you")
+                AlertDialog.Builder(this).setTitle("How Athena talks to you")
                     .setSingleChoiceItems(arrayOf("Soft — relaxed, friendly", "Balanced — short, warm, on your side",
                         "Strict — firm, minimal words"), Prefs.tone(this)) { d, i -> Prefs.setTone(this, i); d.dismiss(); render() }
                     .show()
@@ -557,7 +680,7 @@ class MainActivity : Activity() {
     private fun editContext() {
         val et = field(Prefs.context(this), "Your responsibilities, one per line",
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE).apply { minLines = 6; gravity = Gravity.TOP }
-        AlertDialog.Builder(this).setTitle("What Claude knows about you").setView(dialogBox(et))
+        AlertDialog.Builder(this).setTitle("What Athena knows about you").setView(dialogBox(et))
             .setPositiveButton("Save") { _, _ -> Prefs.setContext(this, et.text.toString()); render() }
             .setNegativeButton("Cancel", null).show()
     }
@@ -568,8 +691,8 @@ class MainActivity : Activity() {
     }
 
     private fun showTasks() {
-        AlertDialog.Builder(this).setTitle("Tasks Claude is tracking")
-            .setMessage(Manager.tasksText(this).ifBlank { "Nothing yet. After each call, Claude updates this list from what you said." })
+        AlertDialog.Builder(this).setTitle("Tasks Athena is tracking")
+            .setMessage(Manager.tasksText(this).ifBlank { "Nothing yet. After each call, Athena updates this list from what you said." })
             .setPositiveButton("Close", null)
             .setNegativeButton("Clear all") { _, _ -> Prefs.setTasks(this, "[]"); render() }
             .show()
@@ -582,7 +705,7 @@ class MainActivity : Activity() {
 
     private fun showNotes() {
         AlertDialog.Builder(this).setTitle("Notes from calls")
-            .setMessage(Prefs.notes(this).ifBlank { "Nothing yet. Claude saves one line after each call." })
+            .setMessage(Prefs.notes(this).ifBlank { "Nothing yet. Athena saves one line after each call." })
             .setPositiveButton("Close", null)
             .setNegativeButton("Clear all") { _, _ -> Prefs.clearNotes(this); render() }
             .show()
@@ -669,7 +792,7 @@ class MainActivity : Activity() {
     private fun cardOf(vararg rows: View) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(card, 20)
+            background = rounded(card, 22)
         }
         rows.forEachIndexed { i, r ->
             if (i > 0 && r !is TextView && !(i == 1 && rows[0].tag == "section")) box.addView(View(this).apply { setBackgroundColor(line) },

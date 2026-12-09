@@ -31,7 +31,7 @@ class RingActivity : Activity() {
         fun showIncoming(c: Context, mode: String, test: Boolean) {
             val nm = c.getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL) == null) {
-                val ch = NotificationChannel(CHANNEL, "Incoming Claude calls", NotificationManager.IMPORTANCE_HIGH)
+                val ch = NotificationChannel(CHANNEL, "Incoming Athena calls", NotificationManager.IMPORTANCE_HIGH)
                 ch.setSound(
                     RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
                     AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
@@ -47,7 +47,7 @@ class RingActivity : Activity() {
             val pi = PendingIntent.getActivity(
                 c, 100, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val title = if (mode == Scheduler.MODE_WAKE) "Claude: wake-up call" else "Claude is calling"
+            val title = if (mode == Scheduler.MODE_WAKE) "Athena: wake-up call" else "Athena is calling"
             val n = Notification.Builder(c, CHANNEL)
                 .setSmallIcon(android.R.drawable.sym_call_incoming)
                 .setContentTitle(title)
@@ -94,7 +94,7 @@ class RingActivity : Activity() {
             setPadding(dp(24), dp(72), dp(24), dp(56))
         }
         root.addView(TextView(this).apply {
-            text = "Claude"; setTextColor(Color.WHITE); textSize = 38f; gravity = Gravity.CENTER
+            text = "Athena"; setTextColor(Color.WHITE); textSize = 38f; gravity = Gravity.CENTER
         })
         root.addView(TextView(this).apply {
             text = when {
@@ -108,9 +108,9 @@ class RingActivity : Activity() {
         })
         val middle = android.widget.FrameLayout(this)
         middle.addView(TextView(this).apply {
-            text = "C"; textSize = 60f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            text = "A"; textSize = 60f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            background = circle(Color.parseColor("#5B6CF0"))
+            background = circle(Color.parseColor("#7A6CF0"))
         }, android.widget.FrameLayout.LayoutParams(dp(144), dp(144), Gravity.CENTER))
         root.addView(middle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 

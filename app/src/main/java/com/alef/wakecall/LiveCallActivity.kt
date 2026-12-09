@@ -159,8 +159,8 @@ class LiveCallActivity : Activity() {
         window.navigationBarColor = Color.parseColor("#0B0D11")
 
         root.addView(TextView(this).apply {
-            text = "Claude"; textSize = 34f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            if (mode == Scheduler.MODE_WAKE) EscapeHatch.attach(this) { endReason = "you held Claude to escape"; hangUp(normal = false) }
+            text = "Athena"; textSize = 34f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            if (mode == Scheduler.MODE_WAKE) EscapeHatch.attach(this) { endReason = "you held Athena to escape"; hangUp(normal = false) }
         })
         timerView = TextView(this).apply {
             text = when (mode) {
@@ -222,7 +222,7 @@ class LiveCallActivity : Activity() {
         if (mode == Scheduler.MODE_WAKE) {
             // Morning calls: no hang-up button. Claude ends the call once you're awake.
             root.addView(TextView(this).apply {
-                text = "Claude hangs up when you're awake"; textSize = 13f
+                text = "Athena hangs up when you're awake"; textSize = 13f
                 setTextColor(Color.parseColor("#7A818B")); gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(76)))
         } else {
@@ -277,7 +277,7 @@ class LiveCallActivity : Activity() {
         if (last != null && last.first == who) last.second.append(piece)
         else turns.add(who to StringBuilder(piece.trimStart()))
         transcriptSnapshot = transcriptText()
-        log.text = turns.joinToString("\n\n") { "${if (it.first == "Alef") "You" else "Claude"}: ${it.second.toString().trim()}" }
+        log.text = turns.joinToString("\n\n") { "${if (it.first == "Alef") "You" else "Athena"}: ${it.second.toString().trim()}" }
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
@@ -383,7 +383,7 @@ class LiveCallActivity : Activity() {
             main.post {
                 if (ended) return@post
                 if (!setupDone) { modelIdx++; connect() }          // try the next model
-                else if (endRequested) { endReason = "Claude ended it"; hangUp(normal = true) }
+                else if (endRequested) { endReason = "Athena ended it"; hangUp(normal = true) }
                 else if (mode == Scheduler.MODE_WAKE && reconnects < 3) {
                     reconnects++
                     try { mic?.stop() } catch (_: Exception) { }
@@ -453,7 +453,7 @@ class LiveCallActivity : Activity() {
                                 "answered properly and said his first task and start time."))
                         } else {
                             endRequested = true
-                            endReason = "Claude ended it" + (call.optJSONObject("args")?.optString("reason")?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+                            endReason = "Athena ended it" + (call.optJSONObject("args")?.optString("reason")?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
                             sendToolResponse(w, id, name, JSONObject().put("ok", true))
                             main.post { hangUpWhenQuiet() }
                         }
