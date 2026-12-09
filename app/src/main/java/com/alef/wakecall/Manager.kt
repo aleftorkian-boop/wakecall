@@ -191,7 +191,7 @@ Calls:
 - "Wake me up at X" (one time) = an add_calls entry with "type":"wake" and "asked":true. It rings as a real wake-up call.
 - "Wake me every day at X" / turning the daily wake-up on or off = "wake_daily":{"on":true,"time":"HH:mm"} (or {"on":false}).
 - To cancel or move calls, use "calls" with the FULL new list of upcoming calls (same format), which replaces the queue.
-- "Don't call me until X" / "no calls tonight" = "quiet_until":"yyyy-MM-dd HH:mm" (no check-ins or planned calls until then; wake-up calls still ring). Use "quiet_until":"" to end quiet time.
+- "Don't call me until X" / "no calls tonight" = "quiet_until":"yyyy-MM-dd HH:mm" (no check-ins or planned calls until then; wake-up calls still ring). Use "quiet_until":"" to end quiet time. Never delete or move a wake-up call for this — only if he explicitly asks to change that wake-up.
 - "Forget X" / "remove that note" = "drop_notes":[note numbers from LAST NOTES].
 Never output the block when nothing changes.
 IMPORTANT: a change only happens if you output the block. Never say "done", "added" or "scheduled" without it. For several calls, list every one in add_calls. Don't lecture him about sleep when he asks for a call; just schedule it (one short remark at most).
@@ -238,6 +238,7 @@ Return ONLY compact JSON:
 Rules:
 - Responsibilities = ongoing areas of his life (numbered list). Only add/remove/edit when he clearly said so (started, finished, dropped, changed). If unsure, leave it. Don't re-do anything he recently undid.
 - tasks = the FULL updated list of concrete to-dos (max 10); mark done ones done:true, drop old done ones.
+- "No calls tonight" / "don't call me" = quiet_until (until the next morning), NEVER deleting or moving calls. Wake-up calls are never moved or removed by you.
 - Calls starting with "You asked:" are his own requests: the app keeps them automatically, they may be outside allowed hours (e.g. early wake-ups), so never tell him to set his own alarm for those. Don't repeat them in "calls".
 - calls = the FULL list of YOUR OWN follow-up calls worth making (max 3, 0.25-72 h ahead), e.g. shortly before something is due, or an evening review. Wake-up call: plan today's check-ins. Empty list if none needed.
 - Keep every string short and write all fields in English (even if the call was in Persian or Turkish).
@@ -267,7 +268,10 @@ Rules:
                 if (at < System.currentTimeMillis()) null
                 else at to (Report.ASKED + o.optString("why").removePrefix(Report.ASKED).take(80))
             }
-            Prefs.setPlannedCalls(c, Prefs.plannedCalls(c).filter { !it.second.startsWith(Report.ASKED) } + mine)
+            // Wake-ups he asked for are untouchable by the review: they're only changed from the chat or live update_plan.
+            val wakes = Prefs.plannedCalls(c).filter { it.second.startsWith(Report.ASKED) && it.second.contains("wake", ignoreCase = true) }
+            val mineNoWake = mine.filter { !it.second.contains("wake", ignoreCase = true) }
+            Prefs.setPlannedCalls(c, Prefs.plannedCalls(c).filter { !it.second.startsWith(Report.ASKED) } + wakes + mineNoWake)
         }
         applyResp(c, json)
         json.optJSONArray("tasks")?.let { a ->
