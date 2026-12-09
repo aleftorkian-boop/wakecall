@@ -207,7 +207,7 @@ Calls:
 - "Don't call me until X" / "no calls tonight" = "quiet_until":"yyyy-MM-dd HH:mm" (no check-ins or planned calls until then; wake-up calls still ring). Use "quiet_until":"" to end quiet time. Never delete or move a wake-up call for this — only if he explicitly asks to change that wake-up.
 - "Forget X" / "remove that note" = "drop_notes":[note numbers from LAST NOTES].
 - New fixed events: "schedule_add":["yyyy-MM-dd HH:mm-HH:mm Title"]; remove: "schedule_remove":["text to match"]. Weekly: "weekly_add":["Wed 20:00-21:30 Turkish class"], "weekly_remove":["Turkish"].
-- Missed class: "absence":{"committee":"MED305","hours":n,"note":"..."} (use the schedule to count hours).
+- Missed class: "absence":{"committee":"MED305","hours":n,"note":"..."} (use the schedule to count hours). Set a known total: "absence_set":{"committee":"MED305","hours":7}. Limits differ per committee: "absence_limit":{"committee":"MED305","hours":12} — ask him when unknown.
 - "When am I free?" → answer from HIS TIME. "What should I do now?" → one task from the plan that fits the current free slot, with a time.
 Never output the block when nothing changes.
 IMPORTANT: a change only happens if you output the block. Never say "done", "added" or "scheduled" without it. For several calls, list every one in add_calls. Don't lecture him about sleep when he asks for a call; just schedule it (one short remark at most).
@@ -260,7 +260,8 @@ Rules:
 - Plan follow-up calls INSIDE his free slots (TODAY FREE / TOMORROW FREE), using 10-min breaks only for very short checks; never during classes.
 - If tomorrow's plan is unknown, plan an evening call to set it. You're his secretary: keep the plan concrete (task + time slot).
 - If he mentions a new fixed event (appointment, exam, shift, class change), add it: "schedule_add":["yyyy-MM-dd HH:mm-HH:mm Title"]; recurring weekly ones: "weekly_add":["Wed 20:00-21:30 Turkish class"].
-- If he says he missed/skipped class, record it from the schedule: "absence":{"committee":"MED305","hours":n,"note":"..."}.
+- If he says he missed/skipped class, record it from the schedule: "absence":{"committee":"MED305","hours":n,"note":"..."}. Courses like ENG-301, TURK301, MED307 or electives count separately from the committee — use their own name.
+- Every committee/course has its OWN absence limit. If ABSENCES says "limit unknown", ask him on the next call and record it: "absence_limit":{"committee":"MED305","hours":12}. Warn him early when he's close to a limit.
 - Keep every string short and write all fields in English (even if the call was in Persian or Turkish).
 - Output the JSON only — no code fences, no commentary.
 """.trim()

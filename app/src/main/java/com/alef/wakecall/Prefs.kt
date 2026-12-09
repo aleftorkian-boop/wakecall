@@ -127,7 +127,23 @@ object Prefs {
         p(c).edit().putString("absences", a.toString()).apply()
     }
     fun setAbsences(c: Context, a: JSONArray) = p(c).edit().putString("absences", a.toString()).apply()
-    fun absenceLimit(c: Context) = p(c).getFloat("absenceLimit", 4f).toDouble()
+    /** Each committee/course has its own limit; null = unknown (the manager should ask). */
+    fun absenceLimit(c: Context, committee: String): Double? = try {
+        val o = JSONObject(p(c).getString("absenceLimits", "{}"))
+        if (o.has(committee.uppercase())) o.getDouble(committee.uppercase()) else null
+    } catch (_: Exception) { null }
+    fun setAbsenceLimit(c: Context, committee: String, hours: Double) {
+        val o = try { JSONObject(p(c).getString("absenceLimits", "{}")) } catch (_: Exception) { JSONObject() }
+        o.put(committee.uppercase(), hours)
+        p(c).edit().putString("absenceLimits", o.toString()).apply()
+    }
+    /** Replace a committee's recorded absences with one total (idempotent). */
+    fun setAbsenceTotal(c: Context, committee: String, hours: Double, note: String) {
+        val a = absences(c); val out = JSONArray()
+        for (i in 0 until a.length()) { val o = a.getJSONObject(i); if (!o.optString("committee").equals(committee, true)) out.put(o) }
+        out.put(JSONObject().put("t", System.currentTimeMillis()).put("committee", committee.uppercase()).put("hours", hours).put("note", note.take(80)))
+        setAbsences(c, out)
+    }
     fun reviewOn(c: Context) = p(c).getBoolean("reviewOn", true)
     fun setReviewOn(c: Context, v: Boolean) = p(c).edit().putBoolean("reviewOn", v).apply()
     fun reviewTime(c: Context) = p(c).getString("reviewTime", "21:30") ?: "21:30"

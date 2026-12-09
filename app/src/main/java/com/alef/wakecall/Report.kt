@@ -20,7 +20,11 @@ object Report {
         if (a.length() == 0) return "(none recorded)"
         val by = linkedMapOf<String, Double>()
         for (i in 0 until a.length()) { val o = a.getJSONObject(i); by[o.optString("committee")] = (by[o.optString("committee")] ?: 0.0) + o.optDouble("hours", 0.0) }
-        return by.entries.joinToString("; ") { "${it.key}: ${"%.1f".format(it.value)} h of ${"%.0f".format(Prefs.absenceLimit(c))} h limit" } +
+        return by.entries.joinToString("; ") { e ->
+            val lim = Prefs.absenceLimit(c, e.key)
+            if (lim == null) "${e.key}: ${"%.1f".format(e.value)} h (limit unknown — ask him)"
+            else "${e.key}: ${"%.1f".format(e.value)} of ${"%.0f".format(lim)} h used, ${"%.1f".format(lim - e.value)} h left"
+        } +
             "\n" + (0 until a.length()).joinToString("\n") { val o = a.getJSONObject(it); "- ${fmt.format(Date(o.optLong("t")))} ${o.optString("committee")} ${o.optDouble("hours")} h: ${o.optString("note")}" }
     }
 
@@ -95,7 +99,9 @@ object Report {
         json.optJSONArray("schedule_remove")?.let { parts.add("Schedule: remove ${it.length()} match(es)") }
         json.optJSONArray("weekly_add")?.let { parts.add("Weekly: +${it.length()} block(s)") }
         json.optJSONArray("weekly_remove")?.let { parts.add("Weekly: remove ${it.length()}") }
-        json.optJSONObject("absence")?.let { parts.add("Absence: ${it.optString("committee")} ${it.optDouble("hours")} h") }
+        json.optJSONObject("absence")?.let { parts.add("Absence: ${it.optString("committee")} +${it.optDouble("hours")} h") }
+        json.optJSONObject("absence_set")?.let { parts.add("Absences ${it.optString("committee")}: ${it.optDouble("hours")} h total") }
+        json.optJSONObject("absence_limit")?.let { parts.add("Absence limit ${it.optString("committee")}: ${it.optDouble("hours")} h") }
         if (json.has("quiet_until")) parts.add(json.optString("quiet_until").let { if (it.isBlank()) "Quiet time: off" else "No calls until $it" })
         json.optJSONArray("drop_notes")?.let { parts.add("Remove ${it.length()} note(s)") }
         if (parts.isEmpty()) return null
@@ -201,6 +207,12 @@ object Report {
         strs("schedule_add")?.let { Schedule.addDated(c, it) }
         strs("weekly_remove")?.let { Schedule.removeWeekly(c, it) }
         strs("weekly_add")?.let { Schedule.addWeekly(c, it) }
+        j.optJSONObject("absence_limit")?.let { o ->
+            if (o.optDouble("hours", 0.0) > 0) Prefs.setAbsenceLimit(c, o.optString("committee", "?"), o.optDouble("hours"))
+        }
+        j.optJSONObject("absence_set")?.let { o ->
+            Prefs.setAbsenceTotal(c, o.optString("committee", "?"), o.optDouble("hours", 0.0), o.optString("note"))
+        }
         j.optJSONObject("absence")?.let { o ->
             val h = o.optDouble("hours", 0.0)
             if (h != 0.0) Prefs.addAbsence(c, o.optString("committee", "?"), h, o.optString("note"))
