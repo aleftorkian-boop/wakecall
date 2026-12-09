@@ -193,7 +193,8 @@ Calls:
 - To cancel or move calls, use "calls" with the FULL new list of upcoming calls (same format), which replaces the queue.
 - "Don't call me until X" / "no calls tonight" = "quiet_until":"yyyy-MM-dd HH:mm" (no check-ins or planned calls until then; wake-up calls still ring). Use "quiet_until":"" to end quiet time.
 - "Forget X" / "remove that note" = "drop_notes":[note numbers from LAST NOTES].
-Never output the block when nothing changes. Don't lecture him about sleep when he asks for a call; just schedule it (one short remark at most).
+Never output the block when nothing changes.
+IMPORTANT: a change only happens if you output the block. Never say "done", "added" or "scheduled" without it. For several calls, list every one in add_calls. Don't lecture him about sleep when he asks for a call; just schedule it (one short remark at most).
 """.trim()
     }
 
