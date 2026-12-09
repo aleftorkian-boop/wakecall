@@ -8,6 +8,12 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         var mode = i.getStringExtra("mode") ?: Scheduler.MODE_CHECK
         val test = i.getBooleanExtra("test", false)
+        if (mode == Scheduler.MODE_REPORT) {
+            Scheduler.scheduleRoutines(c)
+            val pending = goAsync()
+            Thread { try { Brain.weeklyReport(c.applicationContext) } finally { pending.finish() } }.start()
+            return
+        }
         if (!test) Prefs.setCurrentReason(c, "")
         if (!test && (mode == Scheduler.MODE_REVIEW || mode == Scheduler.MODE_WEEK)) {
             Scheduler.scheduleRoutines(c)

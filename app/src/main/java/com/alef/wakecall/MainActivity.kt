@@ -80,6 +80,10 @@ class MainActivity : Activity() {
             if (log.length() > 0) Prefs.setPendingReviews(app, listOf(log.getJSONObject(log.length() - 1).optLong("t")))
         }
         if (Prefs.pendingReviews(app).isNotEmpty()) Thread { Manager.retryPending(app); runOnUiThread { render() } }.start()
+        // Plan the day once, if no wake-up call did it (from 9:00).
+        if (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) >= 9 &&
+            Prefs.dayPlanned(app) != SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
+            Thread { Brain.planDayIfNeeded(app); runOnUiThread { render() } }.start()
         render()
     }
 
@@ -305,7 +309,22 @@ class MainActivity : Activity() {
         cardOf(
             row("Call history", "${Prefs.callLog(this).length()} calls ›") {
                 startActivity(Intent(this@MainActivity, CallHistoryActivity::class.java)) },
-            row("Call notes", notesSummary()) { showNotes() })
+            row("Call notes", notesSummary()) { showNotes() },
+            row("Weekly report", Prefs.weekReport(this).lines().firstOrNull()?.ifBlank { null } ?: "Sundays 20:00") {
+                AlertDialog.Builder(this).setTitle("Weekly report")
+                    .setMessage(Prefs.weekReport(this).ifBlank { "The first one arrives Sunday at 20:00." })
+                    .setPositiveButton("OK", null)
+                    .setNeutralButton("Write it now") { _, _ ->
+                        Toast.makeText(this, "Writing… (about 30 s)", Toast.LENGTH_SHORT).show()
+                        val app = applicationContext
+                        Thread { Brain.weeklyReport(app); runOnUiThread { render() } }.start()
+                    }.show()
+            },
+            row("Plan my day now", "Re-plan") {
+                Toast.makeText(this, "Planning your day…", Toast.LENGTH_SHORT).show()
+                val app = applicationContext
+                Thread { Brain.planDayIfNeeded(app, force = true); runOnUiThread { render() } }.start()
+            })
 
         val log = Prefs.changes(this)
         if (log.length() > 0) {

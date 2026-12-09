@@ -100,6 +100,8 @@ ${openTasks(c)}
 PLAN: ${Prefs.plan(c).ifBlank { "(none)" }}
 PLANNED CALLS:
 ${upcoming(c)}
+PRESSURE: ${Brain.pressureText(c)}
+LAST WEEK REPORT: ${Prefs.weekReport(c).lines().drop(1).joinToString(" ").take(500).ifBlank { "(none yet)" }}
 LAST NOTES:
 ${recentNotes(c)}
 LAST CALLS (raw transcripts, speech recognition may be garbled):
@@ -125,8 +127,10 @@ ${recentCalls(c)}
             "(e.g. tonight's or tomorrow's plan, an upcoming exam/shift/class prep, a responsibility nobody asked about lately). " +
             "Never ask what the packet already answers. when to end; tone (${listOf("relaxed and friendly", "calm, warm but efficient", "firm, minimal words")[Prefs.tone(c)]}; firmer if he keeps postponing). " +
             "Always include ONE concrete suggested next task with a start time (from his open tasks), so the agent can tell him directly if he asks what to do. " +
-            "Wake-up call: get him up, then lock in that first task and its start time. If he called himself: follow his lead. Plain text, max 120 words."
-        val r = Claude.chat(c, system, listOf("user" to packet(c, mode)), 300)
+            "Wake-up call: get him up, then lock in that first task and its start time. If he called himself: follow his lead. " +
+            "Start the brief with FACTS: 1-2 lines copied exactly from the packet — today's remaining classes/shifts with times, the next planned block, his wake-up call time. The voice must never contradict FACTS. " +
+            "If PRESSURE is TIGHT, tell the voice to be firmer and to pin exact start times. Plain text, max 140 words."
+        val r = Claude.chat(c, system, listOf("user" to packet(c, mode)), 380)
         return if (r.startsWith("[ERROR]") || r.isBlank()) null else r
     }
 
@@ -144,6 +148,7 @@ You are Athena, the voice of Alef's (Amirhossein's) personal secretary on the ph
 STYLE:
 ${toneText(c, mode)}
 ${personaText(c)}
+${if (Prefs.pressure(c) == 2) "- He has been breaking his commitments lately: be noticeably firmer, pin exact start times, and don't accept 'later'." else ""}
 - Keep turns short: 1-2 sentences, one question at a time. No filler ("Great!", "Awesome"), no recaps, no motivational speeches, never repeat back what he said.
 - Be curious, like a secretary who needs accurate info to plan his life. On check-ins and planned calls go through the brief's QUESTIONS, one at a time:
   1) did what was planned since the last call happen? (if not: why, and when instead)
@@ -306,11 +311,15 @@ Return ONLY compact JSON:
  "tasks":[{"t":"task","due":"when or empty","done":false}],
  "plan":"2-4 short lines: what he's doing next / today / this week",
  "calls":[{"in_h":hours_from_now,"why":"short reason"}],
- "promised":[{"in_min":minutes_from_now OR "at":"yyyy-MM-dd HH:mm","why":"short reason"}]}
+ "promised":[{"in_min":minutes_from_now OR "at":"yyyy-MM-dd HH:mm","why":"short reason"}],
+ "kept":n, "broken":n,
+ "start_checks":[{"at":"yyyy-MM-dd HH:mm","why":"started X?"}]}
 Rules:
 - Responsibilities = ongoing areas of his life (numbered list). Only add/remove/edit when he clearly said so (started, finished, dropped, changed). If unsure, leave it. Don't re-do anything he recently undid.
 - tasks = the FULL updated list of concrete to-dos (max 10); mark done ones done:true, drop old done ones.
 - "No calls tonight" / "don't call me" = quiet_until (until the next morning), NEVER deleting or moving calls. Wake-up calls are never moved or removed by you.
+- kept/broken = how many of his EARLIER commitments (in LAST NOTES / PLAN / LAST CALLS) this call showed he kept or broke (did it, or didn't / started late). 0 and 0 if the call didn't touch any.
+- start_checks = for every "I'll start X at T" he committed to in THIS call, one check at T + 15 min ("started X?"). Skip if T is less than 20 minutes away or already has a call.
 - promised = every call-back he ASKED for in this call ("call me in 5 minutes", "remind me after 12:30") or that the voice PROMISED him ("I'll call you in 5 minutes") and that isn't already in PLANNED CALLS. Exact time, any hour, even 5 minutes ahead. Never put these in "calls".
 - Calls starting with "You asked:" are his own requests: the app keeps them automatically, they may be outside allowed hours (e.g. early wake-ups), so never tell him to set his own alarm for those. Don't repeat them in "calls".
 - calls = the FULL list of YOUR OWN follow-up calls worth making (max 3, 0.25-72 h ahead), e.g. shortly before something is due, or an evening review. Wake-up call: plan today's check-ins. Empty list if none needed.
@@ -391,6 +400,17 @@ Rules:
             }
             if (add.isNotEmpty()) { Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + add); Scheduler.schedulePlanned(c) }
         }
+        Prefs.addPromises(c, json.optInt("kept", 0), json.optInt("broken", 0))
+        json.optJSONArray("start_checks")?.let { a ->
+            val now = System.currentTimeMillis()
+            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+            val add = (0 until minOf(a.length(), 3)).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                val t = try { fmt.parse(o.optString("at"))?.time } catch (_: Exception) { null } ?: return@mapNotNull null
+                if (t < now + 60_000) null else t to Report.AUTO + o.optString("why").take(80)
+            }
+            if (add.isNotEmpty()) { Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + add); Scheduler.schedulePlanned(c) }
+        }
         json.optJSONArray("calls")?.let { a ->
             val now = System.currentTimeMillis()
             val calls = (0 until minOf(a.length(), 3)).mapNotNull { i ->
@@ -404,6 +424,9 @@ Rules:
             Prefs.setPlannedCalls(c, asked + calls)
             Scheduler.schedulePlanned(c)
         }
+        // A real secretary plans the day once it starts (wake-up call, or the first call of the day).
+        Brain.planDayIfNeeded(c, force = mode == Scheduler.MODE_WAKE)
+        NotionSync.syncAsync(c)
     }
 
     private fun applyResp(c: Context, json: JSONObject) {

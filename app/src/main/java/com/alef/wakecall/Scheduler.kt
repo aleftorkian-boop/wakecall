@@ -20,6 +20,8 @@ object Scheduler {
     private const val REQ_PLANNED = 4
     private const val REQ_REVIEW = 5
     private const val REQ_WEEK = 6
+    private const val REQ_REPORT = 7
+    const val MODE_REPORT = "routine_report"
     const val MODE_REVIEW = "routine_review"
     const val MODE_WEEK = "routine_week"
 
@@ -72,6 +74,7 @@ object Scheduler {
         }
         if (Prefs.reviewOn(c)) set(c, next(Prefs.reviewTime(c), false), MODE_REVIEW, REQ_REVIEW) else cancel(c, REQ_REVIEW)
         if (Prefs.weekPlanOn(c)) set(c, next(Prefs.weekPlanTime(c), true), MODE_WEEK, REQ_WEEK) else cancel(c, REQ_WEEK)
+        set(c, next("20:00", true), MODE_REPORT, REQ_REPORT) // weekly report, written before the Sunday planning call
     }
 
     /** Arm the alarm for the earliest call Claude planned. */

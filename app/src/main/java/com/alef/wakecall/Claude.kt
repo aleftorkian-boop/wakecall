@@ -11,17 +11,18 @@ import java.util.Locale
 
 object Claude {
     const val MODEL = "claude-haiku-5-5"
+    const val SMART = "claude-sonnet-5-5"
     const val STOP_TAG = "[STOP:"
 
     /** Blocking call — run off the main thread. Returns reply text, or a string starting with [ERROR]. */
-    fun chat(c: Context, system: String, msgs: List<Pair<String, String>>, maxTokens: Int): String {
+    fun chat(c: Context, system: String, msgs: List<Pair<String, String>>, maxTokens: Int, model: String = MODEL): String {
         val key = Prefs.apiKey(c)
         if (key.isBlank()) return "[ERROR] No API key set. Open WakeCall and paste your key."
         return try {
             val messages = JSONArray()
             for ((role, text) in msgs) messages.put(JSONObject().put("role", role).put("content", text))
             val body = JSONObject()
-                .put("model", MODEL)
+                .put("model", model)
                 .put("max_tokens", maxTokens)
                 .put("system", system)
                 .put("messages", messages)

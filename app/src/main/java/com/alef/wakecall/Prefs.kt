@@ -107,6 +107,24 @@ object Prefs {
 
     /** 0 = soft, 1 = balanced, 2 = strict */
     fun tone(c: Context) = p(c).getInt("tone", 1)
+    // --- manager brain ---
+    fun dayPlanned(c: Context) = p(c).getString("dayPlanned", "") ?: ""
+    fun setDayPlanned(c: Context, v: String) = p(c).edit().putString("dayPlanned", v).apply()
+    /** Recent promise outcomes, newest last: "k" kept, "b" broken. */
+    fun promiseLog(c: Context) = p(c).getString("promiseLog", "") ?: ""
+    fun addPromises(c: Context, kept: Int, broken: Int) {
+        val s = (promiseLog(c) + "k".repeat(kept.coerceIn(0, 5)) + "b".repeat(broken.coerceIn(0, 5))).takeLast(20)
+        p(c).edit().putString("promiseLog", s).apply()
+    }
+    /** 0 easy, 1 normal, 2 tight — from the last 10 promise outcomes. */
+    fun pressure(c: Context): Int {
+        val l = promiseLog(c).takeLast(10)
+        if (l.length < 3) return 1
+        val broken = l.count { it == 'b' }.toDouble() / l.length
+        return when { broken < 0.3 -> 0; broken < 0.6 -> 1; else -> 2 }
+    }
+    fun weekReport(c: Context) = p(c).getString("weekReport", "") ?: ""
+    fun setWeekReport(c: Context, v: String) = p(c).edit().putString("weekReport", v).apply()
     /** 0 = plain secretary, 1 = strategist mentor (goddess of wisdom). */
     fun persona(c: Context) = p(c).getInt("persona", 0)
     fun setPersona(c: Context, v: Int) = p(c).edit().putInt("persona", v.coerceIn(0, 1)).apply()
