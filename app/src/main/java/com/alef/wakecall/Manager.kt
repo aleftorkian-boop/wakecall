@@ -268,13 +268,21 @@ Rules:
         val user = packet(c, mode) + "\nRECENTLY UNDONE BY HIM:\n" + recentlyUndone(c) +
             "\nTRANSCRIPT:\n" + transcript.takeLast(6000)
         val stamp = java.text.SimpleDateFormat("EEE HH:mm", Locale.US).format(Date())
-        val r = Claude.chat(c, system, listOf("user" to user), 1500)
-        if (r.startsWith("[ERROR]")) { Prefs.setLastReview(c, "failed $stamp: ${r.removePrefix("[ERROR]").trim().take(120)}"); return }
-        val json = try {
+        fun parseJson(r: String): JSONObject? = try {
             val body = r.replace("```json", "").replace("```", "")
             JSONObject(body.substring(body.indexOf('{'), body.lastIndexOf('}') + 1))
-        } catch (_: Exception) {
-            Prefs.setLastReview(c, "failed $stamp: unreadable reply (${r.length} chars)"); return
+        } catch (_: Exception) { null }
+        var r = Claude.chat(c, system, listOf("user" to user), 1500)
+        if (r.startsWith("[ERROR]")) { Prefs.setLastReview(c, "failed $stamp: ${r.removePrefix("[ERROR]").trim().take(120)}"); return }
+        var json = parseJson(r)
+        if (json == null) {
+            // One retry: show it its own bad reply and ask for valid JSON only.
+            r = Claude.chat(c, system, listOf("user" to user, "assistant" to r.take(2000),
+                "user" to "That wasn't valid JSON. Reply again with ONLY the JSON object, nothing else."), 1500)
+            json = if (r.startsWith("[ERROR]")) null else parseJson(r)
+        }
+        if (json == null) {
+            Prefs.setLastReview(c, "failed $stamp: unreadable reply: " + r.replace("\n", " ").take(90)); return
         }
         Prefs.setLastReview(c, "OK $stamp")
         NotionSync.syncAsync(c)
