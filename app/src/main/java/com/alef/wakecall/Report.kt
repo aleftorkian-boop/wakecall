@@ -25,7 +25,7 @@ object Report {
             if (lim == null) "${e.key}: ${"%.1f".format(e.value)} h (limit unknown — ask him)"
             else "${e.key}: ${"%.1f".format(e.value)} of ${"%.0f".format(lim)} h used, ${"%.1f".format(lim - e.value)} h left"
         } +
-            "\n" + (0 until a.length()).joinToString("\n") { val o = a.getJSONObject(it); "- ${fmt.format(Date(o.optLong("t")))} ${o.optString("committee")} ${o.optDouble("hours")} h: ${o.optString("note")}" }
+            "\n" + (0 until a.length()).joinToString("\n") { val o = a.getJSONObject(it); "- ${fmt.format(Date(o.optLong("t")))} ${o.optString("committee")} ${o.optDouble("hours")} h${o.optString("note").takeIf { n -> n.isNotBlank() }?.let { n -> ": $n" } ?: ""}" }
     }
 
     fun build(c: Context, sinceLast: Boolean = true, maxCalls: Int = 15): String {

@@ -403,10 +403,25 @@ class MainActivity : Activity() {
         val a = org.json.JSONArray(Prefs.tasks(this))
         (0 until a.length()).map { i ->
             val t = a.getJSONObject(i)
-            Triple(i, t.optString("task") + (t.optString("due").takeIf { d -> d.isNotBlank() }?.let { d -> " · $d" } ?: ""),
+            Triple(i, t.optString("task") + (t.optString("due").takeIf { d -> d.isNotBlank() }?.let { d -> " · ${friendlyDue(d)}" } ?: ""),
                 t.optString("status") == "done")
         }
     } catch (_: Exception) { emptyList() }
+
+    /** "2026-12-10 12:30" → "Today 12:30" / "Tomorrow" / "Fri 11 Dec". */
+    private fun friendlyDue(d: String): String = try {
+        val hasTime = d.trim().length > 10
+        val date = SimpleDateFormat(if (hasTime) "yyyy-MM-dd HH:mm" else "yyyy-MM-dd", Locale.US).parse(d.trim())!!
+        val cal = java.util.Calendar.getInstance()
+        fun dayKey(c: java.util.Calendar) = c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR)
+        val today = dayKey(cal)
+        val target = java.util.Calendar.getInstance().apply { time = date }
+        val day = when (dayKey(target) - today) {
+            0 -> "Today"; 1 -> "Tomorrow"; -1 -> "Yesterday"
+            else -> SimpleDateFormat("EEE d MMM", Locale.US).format(date)
+        }
+        if (hasTime) "$day ${SimpleDateFormat("HH:mm", Locale.US).format(date)}" else day
+    } catch (_: Exception) { d }
 
     private fun taskRow(label: String, done: Boolean, onClick: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -533,7 +548,7 @@ class MainActivity : Activity() {
             section("Notion — connects the app to Claude chat"),
             row("Integration key", if (Prefs.notionKey(this).isBlank()) "Not set" else "••••" + Prefs.notionKey(this).takeLast(4)) {
                 editText("Notion integration key (ntn_…)", Prefs.notionKey(this), password = true) { Prefs.setNotionKey(this, it); NotionSync.schedulePeriodic(this) } },
-            row("WakeCall page link", if (Prefs.notionPage(this).isBlank()) "Not set" else "Set") {
+            row("Athena page link", if (Prefs.notionPage(this).isBlank()) "Not set" else "Set") {
                 editText("Link of the Notion page shared with the integration", Prefs.notionPage(this)) { Prefs.setNotionPage(this, it); NotionSync.schedulePeriodic(this) } },
             row("Sync now", Prefs.notionStatus(this).take(30)) {
                 Toast.makeText(this, "Syncing…", Toast.LENGTH_SHORT).show()
@@ -826,7 +841,7 @@ class MainActivity : Activity() {
         setPadding(dp(16), dp(14), dp(16), dp(2))
         addView(text(title.uppercase(), 12f, sub, bold = true).apply { letterSpacing = 0.08f },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        if (action != null) addView(text(action, 14f, green, bold = true).apply {
+        if (action != null) addView(text(action, 14f, accent, bold = true).apply {
             setPadding(dp(12), dp(4), 0, dp(4)); setOnClickListener { onAction?.invoke() }
         })
     }
@@ -848,6 +863,9 @@ class MainActivity : Activity() {
             }
             addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Switch(this@MainActivity).apply {
+                val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+                thumbTintList = android.content.res.ColorStateList(states, intArrayOf(accent, Color.parseColor("#C9CDD3")))
+                trackTintList = android.content.res.ColorStateList(states, intArrayOf(Color.parseColor("#5A4FA8"), Color.parseColor("#3A3F47")))
                 isChecked = on
                 setOnCheckedChangeListener { _, v -> onChange(v) }
             })
