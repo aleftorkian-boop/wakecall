@@ -92,6 +92,9 @@ object Prefs {
         for (i in maxOf(0, a.length() - 30) until a.length()) out.put(a.get(i))
         p(c).edit().putString("callLog", out.toString()).apply()
     }
+    /** Call-log timestamps whose post-call review failed and must be retried. */
+    fun pendingReviews(c: Context): List<Long> = (p(c).getString("pendingReviews", "") ?: "").split(",").mapNotNull { it.toLongOrNull() }
+    fun setPendingReviews(c: Context, l: List<Long>) = p(c).edit().putString("pendingReviews", l.distinct().takeLast(10).joinToString(",")).apply()
     fun lastExport(c: Context) = p(c).getLong("lastExport", 0L)
     fun setLastExport(c: Context, t: Long) = p(c).edit().putLong("lastExport", t).apply()
 

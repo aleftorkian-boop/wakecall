@@ -102,7 +102,18 @@ PLANNED CALLS:
 ${upcoming(c)}
 LAST NOTES:
 ${recentNotes(c)}
+LAST CALLS (raw transcripts, speech recognition may be garbled):
+${recentCalls(c)}
 """.trim()
+
+    private fun recentCalls(c: Context): String {
+        val a = Prefs.callLog(c)
+        if (a.length() == 0) return "(none)"
+        return (maxOf(0, a.length() - 2) until a.length()).joinToString("\n") {
+            val o = a.getJSONObject(it)
+            "--- ${fmt.format(Date(o.optLong("t")))} (${o.optString("mode")}):\n" + o.optString("text").takeLast(1200)
+        }
+    }
 
     // ---------- before the call ----------
 
@@ -237,9 +248,30 @@ IMPORTANT: a change only happens if you output the block. Never say "done", "add
     // ---------- after the call ----------
 
     /** Blocking: review the call, update responsibilities/tasks/plan, schedule next calls. */
-    fun review(c: Context, mode: String, transcript: String) {
+    /** Re-run reviews that failed earlier (e.g. no network or a bad reply). */
+    fun retryPending(c: Context) {
+        val pending = Prefs.pendingReviews(c)
+        if (pending.isEmpty() || Prefs.apiKey(c).isBlank()) return
+        val log = Prefs.callLog(c)
+        for (t in pending) {
+            val o = (0 until log.length()).map { log.getJSONObject(it) }.firstOrNull { it.optLong("t") == t }
+            if (o == null) { Prefs.setPendingReviews(c, Prefs.pendingReviews(c) - t); continue }
+            review(c, o.optString("mode"), o.optString("text"), logged = t)
+        }
+    }
+
+    fun review(c: Context, mode: String, transcript: String, logged: Long = 0L) {
         if (transcript.isBlank()) return
-        Prefs.addCallLog(c, mode, transcript)
+        val callT = if (logged != 0L) logged else { Prefs.addCallLog(c, mode, transcript); Prefs.callLog(c).let { it.getJSONObject(it.length() - 1).optLong("t") } }
+        fun failed(why: String) {
+            Prefs.setLastReview(c, why)
+            if (callT !in Prefs.pendingReviews(c)) {
+                Prefs.setPendingReviews(c, Prefs.pendingReviews(c) + callT)
+                // Keep a trace so the manager still knows the call happened.
+                Prefs.addNote(c, java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(callT)) +
+                    ": call ($mode) happened, review pending — see LAST CALLS transcript")
+            }
+        }
         val system = """
 You are Claude, Alef's behind-the-scenes accountability manager. Review the finished call (his words come from speech recognition and may be garbled) and update his system.
 Return ONLY compact JSON:
@@ -273,7 +305,7 @@ Rules:
             JSONObject(body.substring(body.indexOf('{'), body.lastIndexOf('}') + 1))
         } catch (_: Exception) { null }
         var r = Claude.chat(c, system, listOf("user" to user), 2500)
-        if (r.startsWith("[ERROR]")) { Prefs.setLastReview(c, "failed $stamp: ${r.removePrefix("[ERROR]").trim().take(120)}"); return }
+        if (r.startsWith("[ERROR]")) { failed("failed $stamp: ${r.removePrefix("[ERROR]").trim().take(120)} (will retry)"); return }
         var json = parseJson(r)
         if (json == null) {
             // One retry: show it its own bad reply and ask for valid JSON only.
@@ -282,9 +314,16 @@ Rules:
             json = if (r.startsWith("[ERROR]")) null else parseJson(r)
         }
         if (json == null) {
-            Prefs.setLastReview(c, "failed $stamp: unreadable reply: " + r.replace("\n", " ").take(90)); return
+            failed("failed $stamp: unreadable reply: " + r.replace("\n", " ").take(90) + " (will retry)"); return
         }
         Prefs.setLastReview(c, "OK $stamp")
+        if (callT in Prefs.pendingReviews(c)) {
+            Prefs.setPendingReviews(c, Prefs.pendingReviews(c) - callT)
+            // replace the placeholder note
+            val all = Prefs.notes(c).lines().filter { it.isNotBlank() }
+            val idx = all.indexOfFirst { it.contains("review pending") }
+            if (idx >= 0) Prefs.dropNotes(c, listOf(idx + 1))
+        }
         NotionSync.syncAsync(c)
 
         json.optJSONArray("drop_notes")?.let { a -> Prefs.dropNotes(c, (0 until a.length()).map { a.optInt(it) }) }

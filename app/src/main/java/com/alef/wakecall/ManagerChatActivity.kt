@@ -95,6 +95,8 @@ class ManagerChatActivity : Activity() {
         root.addView(bar)
         setContentView(root)
 
+        val appCtx = applicationContext
+        if (Prefs.pendingReviews(appCtx).isNotEmpty()) Thread { Manager.retryPending(appCtx) }.start()
         val history = Prefs.mgrChat(this)
         if (history.length() == 0) showEmpty()
         for (i in 0 until history.length()) {
@@ -193,7 +195,8 @@ class ManagerChatActivity : Activity() {
                 note("⚠ The manager tried to make a change but the update was unreadable. Nothing was changed — ask again.")
                 save("assistant", "[The update block in my last reply was invalid; nothing was applied.]")
             }
-        } else if (Regex("\\b(done|added|set|scheduled|updated|moved|cancel+ed|removed|booked)\\b", RegexOption.IGNORE_CASE).containsMatchIn(shown)) {
+        } else if (Regex("^\\s*done\\b|\\b(I'?ve|I have|I'll|I will|I)\\s+(just\\s+)?(added|set|scheduled|updated|moved|cancel+ed|removed|booked|saved|changed)\\b",
+                RegexOption.IGNORE_CASE).containsMatchIn(shown)) {
             // It claims an action but sent no update: say so instead of pretending.
             note("⚠ Nothing was changed — the manager didn't send an update. Ask again.")
             save("assistant", "[I said it was done but sent no update block, so nothing changed.]")

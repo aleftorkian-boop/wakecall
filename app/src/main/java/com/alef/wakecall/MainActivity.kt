@@ -58,6 +58,13 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         NotionSync.syncAsync(this)
+        val app = applicationContext
+        // A review that failed before this version existed: queue the latest call for a retry.
+        if (Prefs.pendingReviews(app).isEmpty() && Prefs.lastReview(app).startsWith("failed")) {
+            val log = Prefs.callLog(app)
+            if (log.length() > 0) Prefs.setPendingReviews(app, listOf(log.getJSONObject(log.length() - 1).optLong("t")))
+        }
+        if (Prefs.pendingReviews(app).isNotEmpty()) Thread { Manager.retryPending(app); runOnUiThread { render() } }.start()
         render()
     }
 
