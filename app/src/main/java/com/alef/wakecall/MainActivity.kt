@@ -183,6 +183,8 @@ class MainActivity : Activity() {
         }
 
         cardOf(
+            row("Call history", "${Prefs.callLog(this).length()} calls") {
+                startActivity(Intent(this@MainActivity, CallHistoryActivity::class.java)) },
             row("Call notes", notesSummary()) { showNotes() },
             row("Send report to Claude chat", "Share") { shareReport() },
             row("Import update from Claude chat", "Paste") { importUpdate() }

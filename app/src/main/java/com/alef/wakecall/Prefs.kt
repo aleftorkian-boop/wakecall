@@ -87,9 +87,9 @@ object Prefs {
     fun callLog(c: Context): JSONArray = try { JSONArray(p(c).getString("callLog", "[]")) } catch (_: Exception) { JSONArray() }
     fun addCallLog(c: Context, mode: String, text: String) {
         val a = callLog(c)
-        a.put(JSONObject().put("t", System.currentTimeMillis()).put("mode", mode).put("text", text.takeLast(4000)))
+        a.put(JSONObject().put("t", System.currentTimeMillis()).put("mode", mode).put("text", text.takeLast(6000)))
         val out = JSONArray()
-        for (i in maxOf(0, a.length() - 15) until a.length()) out.put(a.get(i))
+        for (i in maxOf(0, a.length() - 30) until a.length()) out.put(a.get(i))
         p(c).edit().putString("callLog", out.toString()).apply()
     }
     fun lastExport(c: Context) = p(c).getLong("lastExport", 0L)

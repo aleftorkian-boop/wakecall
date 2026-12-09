@@ -48,6 +48,8 @@
         <activity android:name=".ManagerChatActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity android:name=".CallHistoryActivity" android:exported="false" />
+
         <receiver android:name=".AlarmReceiver" android:exported="false" />
         <receiver android:name=".SyncReceiver" android:exported="false" />
 
