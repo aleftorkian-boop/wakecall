@@ -107,6 +107,9 @@ object Prefs {
 
     /** 0 = soft, 1 = balanced, 2 = strict */
     fun tone(c: Context) = p(c).getInt("tone", 1)
+    /** 0 = plain secretary, 1 = strategist mentor (goddess of wisdom). */
+    fun persona(c: Context) = p(c).getInt("persona", 0)
+    fun setPersona(c: Context, v: Int) = p(c).edit().putInt("persona", v.coerceIn(0, 1)).apply()
     fun setTone(c: Context, v: Int) = p(c).edit().putInt("tone", v.coerceIn(0, 2)).apply()
 
     /** A one-off wake-up call (asked for in chat) is in progress — allows snoozing while the daily wake-up is off. */

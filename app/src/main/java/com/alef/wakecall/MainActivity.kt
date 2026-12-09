@@ -513,6 +513,13 @@ class MainActivity : Activity() {
                         "Strict — firm, minimal words"), Prefs.tone(this)) { d, i -> Prefs.setTone(this, i); d.dismiss(); render() }
                     .show()
             },
+            row("Personality", listOf("Secretary", "Strategist")[Prefs.persona(this)]) {
+                AlertDialog.Builder(this).setTitle("Athena's personality")
+                    .setSingleChoiceItems(arrayOf("Secretary — plain, practical",
+                        "Strategist — the goddess of wisdom as your mentor: plans like a war campaign, cool and sharp, disappointed by impulse"),
+                        Prefs.persona(this)) { d, i -> Prefs.setPersona(this, i); d.dismiss(); render() }
+                    .show()
+            },
             switchRow("Interrupt by talking", "Tapping the call screen always works", Prefs.voiceInterrupt(this)) { on ->
                 Prefs.setVoiceInterrupt(this, on)
             }
