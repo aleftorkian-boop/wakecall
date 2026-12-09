@@ -15,7 +15,16 @@ object Report {
     const val MARK = "WAKECALL-UPDATE"
     private val fmt get() = SimpleDateFormat("EEE d MMM, HH:mm", Locale.US)
 
-    fun build(c: Context, sinceLast: Boolean = true): String {
+    fun absencesText(c: Context): String {
+        val a = Prefs.absences(c)
+        if (a.length() == 0) return "(none recorded)"
+        val by = linkedMapOf<String, Double>()
+        for (i in 0 until a.length()) { val o = a.getJSONObject(i); by[o.optString("committee")] = (by[o.optString("committee")] ?: 0.0) + o.optDouble("hours", 0.0) }
+        return by.entries.joinToString("; ") { "${it.key}: ${"%.1f".format(it.value)} h of ${"%.0f".format(Prefs.absenceLimit(c))} h limit" } +
+            "\n" + (0 until a.length()).joinToString("\n") { val o = a.getJSONObject(it); "- ${fmt.format(Date(o.optLong("t")))} ${o.optString("committee")} ${o.optDouble("hours")} h: ${o.optString("note")}" }
+    }
+
+    fun build(c: Context, sinceLast: Boolean = true, maxCalls: Int = 15): String {
         val since = if (sinceLast) Prefs.lastExport(c) else 0L
         val sb = StringBuilder()
         sb.append("WAKECALL REPORT — ${fmt.format(Date())}\n")
@@ -24,6 +33,9 @@ object Report {
         sb.append("RESPONSIBILITIES\n")
         Prefs.respList(c).forEachIndexed { i, r -> sb.append("${i + 1}. $r\n") }
 
+        sb.append("\nSCHEDULE\n").append(Schedule.context(c)).append("\n")
+        sb.append("\nABSENCES\n").append(absencesText(c)).append("\n")
+        sb.append("\nSETTINGS\n").append(settingsSummary(c)).append("\n")
         sb.append("\nTASKS\n").append(Manager.tasksText(c).ifBlank { "(none)" }).append("\n")
         sb.append("\nPLAN\n").append(Prefs.plan(c).ifBlank { "(none)" }).append("\n")
 
@@ -50,7 +62,7 @@ object Report {
         sb.append("\nNOTES FROM CALLS\n").append(Prefs.notes(c).ifBlank { "(none)" }).append("\n")
 
         val callLog = Prefs.callLog(c)
-        val recent = (0 until callLog.length()).map { callLog.getJSONObject(it) }.filter { it.optLong("t") > since }
+        val recent = (0 until callLog.length()).map { callLog.getJSONObject(it) }.filter { it.optLong("t") > since }.takeLast(maxCalls)
         sb.append("\nCALL TRANSCRIPTS ${if (sinceLast && since > 0) "SINCE LAST REPORT" else "(RECENT)"}\n")
         if (recent.isEmpty()) sb.append("(none)\n")
         recent.forEach {
@@ -79,6 +91,11 @@ object Report {
             parts.add(if (it.optBoolean("on", true)) "Daily wake-up: ${it.optString("time")}" else "Daily wake-up: off")
         }
         json.optJSONObject("settings")?.let { st -> settingsLines(st).forEach { parts.add(it) } }
+        json.optJSONArray("schedule_add")?.let { parts.add("Schedule: +${it.length()} event(s)") }
+        json.optJSONArray("schedule_remove")?.let { parts.add("Schedule: remove ${it.length()} match(es)") }
+        json.optJSONArray("weekly_add")?.let { parts.add("Weekly: +${it.length()} block(s)") }
+        json.optJSONArray("weekly_remove")?.let { parts.add("Weekly: remove ${it.length()}") }
+        json.optJSONObject("absence")?.let { parts.add("Absence: ${it.optString("committee")} ${it.optDouble("hours")} h") }
         if (json.has("quiet_until")) parts.add(json.optString("quiet_until").let { if (it.isBlank()) "Quiet time: off" else "No calls until $it" })
         json.optJSONArray("drop_notes")?.let { parts.add("Remove ${it.length()} note(s)") }
         if (parts.isEmpty()) return null
@@ -179,6 +196,15 @@ object Report {
         val t = System.currentTimeMillis()
         j.optJSONObject("settings")?.let { applySettings(c, it) }
         if (j.has("quiet_until")) setQuiet(c, j.optString("quiet_until"))
+        fun strs(k: String) = j.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it) } }
+        strs("schedule_remove")?.let { Schedule.removeDated(c, it) }
+        strs("schedule_add")?.let { Schedule.addDated(c, it) }
+        strs("weekly_remove")?.let { Schedule.removeWeekly(c, it) }
+        strs("weekly_add")?.let { Schedule.addWeekly(c, it) }
+        j.optJSONObject("absence")?.let { o ->
+            val h = o.optDouble("hours", 0.0)
+            if (h != 0.0) Prefs.addAbsence(c, o.optString("committee", "?"), h, o.optString("note"))
+        }
         j.optJSONArray("drop_notes")?.let { a -> Prefs.dropNotes(c, (0 until a.length()).map { a.optInt(it) }) }
         j.optJSONArray("responsibilities")?.let { a ->
             val old = Prefs.respList(c)

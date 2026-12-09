@@ -90,6 +90,9 @@ object Manager {
 Now: ${now()}. Call: ${modeName(c, mode)}
 Allowed call hours: ${Prefs.checkStart(c)}:00-${Prefs.checkEnd(c)}:00
 Settings: ${Report.settingsSummary(c)}
+HIS TIME (computed by the app — trust these free slots):
+${Schedule.context(c)}
+ABSENCES: ${Report.absencesText(c).lines().first()}
 RESPONSIBILITIES:
 ${numberedResp(c)}
 OPEN TASKS:
@@ -138,10 +141,20 @@ Now: ${now()}. Call type: ${modeName(c, mode)}.
 Brief from your manager (Claude) — follow it:
 $brief
 
+His time (from his timetable + calendar; use it to answer "when am I free?" exactly):
+${Schedule.context(c).lines().take(5).joinToString("\n")}
+
+Open tasks:
+${Manager.tasksText(c).lines().filter { it.startsWith("•") }.joinToString("\n").ifBlank { "(none)" }}
+
+Plan: ${Prefs.plan(c).ifBlank { "(none)" }}
+
 His responsibilities:
 ${Prefs.context(c)}
 
 Rules:
+- You are his secretary: if he asks "what should I do now?", pick from the plan/tasks what fits the current free slot and say it with a time. If he asks when he's free, read the free slots above.
+- Keep yourself updated: if you don't know his plan for today/this week, ask for it (briefly).
 - Start talking as soon as the call connects — one short line, straight to the point.
 - Make sure you learn what he's doing next and roughly when, so the manager can plan follow-ups.
 - If he asks something that needs careful thinking, planning or facts you aren't sure of, call ask_manager, then give the answer in one or two sentences.
@@ -193,6 +206,9 @@ Calls:
 - To cancel or move calls, use "calls" with the FULL new list of upcoming calls (same format), which replaces the queue.
 - "Don't call me until X" / "no calls tonight" = "quiet_until":"yyyy-MM-dd HH:mm" (no check-ins or planned calls until then; wake-up calls still ring). Use "quiet_until":"" to end quiet time. Never delete or move a wake-up call for this — only if he explicitly asks to change that wake-up.
 - "Forget X" / "remove that note" = "drop_notes":[note numbers from LAST NOTES].
+- New fixed events: "schedule_add":["yyyy-MM-dd HH:mm-HH:mm Title"]; remove: "schedule_remove":["text to match"]. Weekly: "weekly_add":["Wed 20:00-21:30 Turkish class"], "weekly_remove":["Turkish"].
+- Missed class: "absence":{"committee":"MED305","hours":n,"note":"..."} (use the schedule to count hours).
+- "When am I free?" → answer from HIS TIME. "What should I do now?" → one task from the plan that fits the current free slot, with a time.
 Never output the block when nothing changes.
 IMPORTANT: a change only happens if you output the block. Never say "done", "added" or "scheduled" without it. For several calls, list every one in add_calls. Don't lecture him about sleep when he asks for a call; just schedule it (one short remark at most).
 """.trim()
@@ -241,6 +257,10 @@ Rules:
 - "No calls tonight" / "don't call me" = quiet_until (until the next morning), NEVER deleting or moving calls. Wake-up calls are never moved or removed by you.
 - Calls starting with "You asked:" are his own requests: the app keeps them automatically, they may be outside allowed hours (e.g. early wake-ups), so never tell him to set his own alarm for those. Don't repeat them in "calls".
 - calls = the FULL list of YOUR OWN follow-up calls worth making (max 3, 0.25-72 h ahead), e.g. shortly before something is due, or an evening review. Wake-up call: plan today's check-ins. Empty list if none needed.
+- Plan follow-up calls INSIDE his free slots (TODAY FREE / TOMORROW FREE), using 10-min breaks only for very short checks; never during classes.
+- If tomorrow's plan is unknown, plan an evening call to set it. You're his secretary: keep the plan concrete (task + time slot).
+- If he mentions a new fixed event (appointment, exam, shift, class change), add it: "schedule_add":["yyyy-MM-dd HH:mm-HH:mm Title"]; recurring weekly ones: "weekly_add":["Wed 20:00-21:30 Turkish class"].
+- If he says he missed/skipped class, record it from the schedule: "absence":{"committee":"MED305","hours":n,"note":"..."}.
 - Keep every string short and write all fields in English (even if the call was in Persian or Turkish).
 - Output the JSON only — no code fences, no commentary.
 """.trim()
@@ -256,6 +276,7 @@ Rules:
             Prefs.setLastReview(c, "failed $stamp: unreadable reply (${r.length} chars)"); return
         }
         Prefs.setLastReview(c, "OK $stamp")
+        NotionSync.syncAsync(c)
 
         json.optJSONArray("drop_notes")?.let { a -> Prefs.dropNotes(c, (0 until a.length()).map { a.optInt(it) }) }
         json.optString("note").takeIf { it.isNotBlank() }?.let { Prefs.addNote(c, it) }

@@ -113,6 +113,44 @@ object Prefs {
     fun lastReview(c: Context) = p(c).getString("lastReview", "never ran") ?: "never ran"
     fun setLastReview(c: Context, v: String) = p(c).edit().putString("lastReview", v).apply()
 
+    // ---- secretary: schedule, calendar, absences, routines ----
+    fun scheduleText(c: Context) = p(c).getString("schedule", "") ?: ""
+    fun setScheduleText(c: Context, v: String) = p(c).edit().putString("schedule", v).apply()
+    fun weeklyText(c: Context) = p(c).getString("weekly", "") ?: ""
+    fun setWeeklyText(c: Context, v: String) = p(c).edit().putString("weekly", v).apply()
+    fun calendarOn(c: Context) = p(c).getBoolean("calendarOn", false)
+    fun setCalendarOn(c: Context, v: Boolean) = p(c).edit().putBoolean("calendarOn", v).apply()
+    fun absences(c: Context): JSONArray = try { JSONArray(p(c).getString("absences", "[]")) } catch (_: Exception) { JSONArray() }
+    fun addAbsence(c: Context, committee: String, hours: Double, note: String) {
+        val a = absences(c)
+        a.put(JSONObject().put("t", System.currentTimeMillis()).put("committee", committee).put("hours", hours).put("note", note.take(80)))
+        p(c).edit().putString("absences", a.toString()).apply()
+    }
+    fun setAbsences(c: Context, a: JSONArray) = p(c).edit().putString("absences", a.toString()).apply()
+    fun absenceLimit(c: Context) = p(c).getFloat("absenceLimit", 4f).toDouble()
+    fun reviewOn(c: Context) = p(c).getBoolean("reviewOn", true)
+    fun setReviewOn(c: Context, v: Boolean) = p(c).edit().putBoolean("reviewOn", v).apply()
+    fun reviewTime(c: Context) = p(c).getString("reviewTime", "21:30") ?: "21:30"
+    fun setReviewTime(c: Context, v: String) = p(c).edit().putString("reviewTime", v).apply()
+    fun weekPlanOn(c: Context) = p(c).getBoolean("weekPlanOn", true)
+    fun setWeekPlanOn(c: Context, v: Boolean) = p(c).edit().putBoolean("weekPlanOn", v).apply()
+    fun weekPlanTime(c: Context) = p(c).getString("weekPlanTime", "22:15") ?: "22:15"
+    fun setWeekPlanTime(c: Context, v: String) = p(c).edit().putString("weekPlanTime", v).apply()
+
+    // ---- Notion bridge ----
+    fun notionKey(c: Context) = p(c).getString("notionKey", "") ?: ""
+    fun setNotionKey(c: Context, v: String) = p(c).edit().putString("notionKey", v.trim()).putString("notionInbox", "").putString("notionState", "").apply()
+    fun notionPage(c: Context) = p(c).getString("notionPage", "") ?: ""
+    fun setNotionPage(c: Context, v: String) = p(c).edit().putString("notionPage", v.trim()).putString("notionInbox", "").putString("notionState", "").apply()
+    fun notionInbox(c: Context) = p(c).getString("notionInbox", "") ?: ""
+    fun setNotionInbox(c: Context, v: String) = p(c).edit().putString("notionInbox", v).apply()
+    fun notionState(c: Context) = p(c).getString("notionState", "") ?: ""
+    fun setNotionState(c: Context, v: String) = p(c).edit().putString("notionState", v).apply()
+    fun notionStatus(c: Context) = p(c).getString("notionStatus", "not set up") ?: "not set up"
+    fun setNotionStatus(c: Context, v: String) = p(c).edit().putString("notionStatus", v).apply()
+    fun pendingUpdate(c: Context) = p(c).getString("pendingUpdate", "") ?: ""
+    fun setPendingUpdate(c: Context, v: String) = p(c).edit().putString("pendingUpdate", v).apply()
+
     fun currentReason(c: Context) = p(c).getString("currentReason", "") ?: ""
     fun setCurrentReason(c: Context, v: String) = p(c).edit().putString("currentReason", v).apply()
 

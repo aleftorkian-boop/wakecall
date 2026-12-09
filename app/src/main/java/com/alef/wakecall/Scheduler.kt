@@ -18,6 +18,10 @@ object Scheduler {
     private const val REQ_CHECK = 2
     private const val REQ_SNOOZE = 3
     private const val REQ_PLANNED = 4
+    private const val REQ_REVIEW = 5
+    private const val REQ_WEEK = 6
+    const val MODE_REVIEW = "routine_review"
+    const val MODE_WEEK = "routine_week"
 
     private fun pi(c: Context, mode: String, req: Int, test: Boolean = false): PendingIntent =
         PendingIntent.getBroadcast(
@@ -52,6 +56,22 @@ object Scheduler {
         scheduleWake(c)
         scheduleNextCheck(c)
         schedulePlanned(c)
+        scheduleRoutines(c)
+    }
+
+    /** Secretary routine: daily evening review + Sunday week planning. */
+    fun scheduleRoutines(c: Context) {
+        fun next(time: String, sundayOnly: Boolean): Long {
+            val (h, m) = time.split(":").map { it.toIntOrNull() ?: 0 }
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, m); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                if (timeInMillis <= System.currentTimeMillis() + 5_000) add(Calendar.DAY_OF_YEAR, 1)
+                if (sundayOnly) while (get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) add(Calendar.DAY_OF_YEAR, 1)
+            }
+            return cal.timeInMillis
+        }
+        if (Prefs.reviewOn(c)) set(c, next(Prefs.reviewTime(c), false), MODE_REVIEW, REQ_REVIEW) else cancel(c, REQ_REVIEW)
+        if (Prefs.weekPlanOn(c)) set(c, next(Prefs.weekPlanTime(c), true), MODE_WEEK, REQ_WEEK) else cancel(c, REQ_WEEK)
     }
 
     /** Arm the alarm for the earliest call Claude planned. */

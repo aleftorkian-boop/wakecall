@@ -9,6 +9,21 @@ class AlarmReceiver : BroadcastReceiver() {
         var mode = i.getStringExtra("mode") ?: Scheduler.MODE_CHECK
         val test = i.getBooleanExtra("test", false)
         if (!test) Prefs.setCurrentReason(c, "")
+        if (!test && (mode == Scheduler.MODE_REVIEW || mode == Scheduler.MODE_WEEK)) {
+            Scheduler.scheduleRoutines(c)
+            if (System.currentTimeMillis() < Prefs.quietUntil(c)) return
+            val reason = if (mode == Scheduler.MODE_WEEK)
+                "Week planning: go through next week with him — classes, exams, shifts, tasks — and set the plan"
+                else "Evening review: what got done today, what moves, and tomorrow's plan + alarm time"
+            // In class/busy right now? Ring when it ends.
+            Schedule.busyAt(c, System.currentTimeMillis())?.let { b ->
+                Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + (b.end + 60_000L to Report.AUTO + reason))
+                Scheduler.schedulePlanned(c); return
+            }
+            Prefs.setCurrentReason(c, reason)
+            RingActivity.showIncoming(c, Scheduler.MODE_PLANNED, false)
+            return
+        }
         if (!test) {
             // Stale alarms (e.g. old snoozes) never ring once that feature is switched off.
             if (mode == Scheduler.MODE_PLANNED) {
@@ -16,6 +31,13 @@ class AlarmReceiver : BroadcastReceiver() {
                 val reason = Scheduler.popPlanned(c)
                 val quiet = System.currentTimeMillis() < Prefs.quietUntil(c)
                 if (quiet && !reason.contains("wake", ignoreCase = true)) return
+                // Never interrupt a class with a check-in (wake-ups and calls he asked for still ring).
+                if (!reason.contains("wake", ignoreCase = true) && !reason.startsWith(Report.ASKED)) {
+                    Schedule.busyAt(c, System.currentTimeMillis())?.let { b ->
+                        Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + (b.end + 60_000L to reason))
+                        Scheduler.schedulePlanned(c); return
+                    }
+                }
                 Prefs.setCurrentReason(c, reason)
                 // A planned call about waking up rings as a real wake-up call.
                 if (reason.contains("wake", ignoreCase = true)) {
@@ -27,6 +49,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 if (!Prefs.checkEnabled(c)) return
                 Scheduler.scheduleNextCheck(c)
                 if (System.currentTimeMillis() < Prefs.quietUntil(c)) return
+                if (Schedule.busyAt(c, System.currentTimeMillis()) != null) return
             } else {
                 // Daily wake-up, or a snooze of a one-off wake-up call.
                 if (!Prefs.wakeEnabled(c) && !Prefs.oneOffWake(c)) return
@@ -40,5 +63,6 @@ class AlarmReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         Scheduler.rescheduleAll(c)
+        NotionSync.schedulePeriodic(c)
     }
 }

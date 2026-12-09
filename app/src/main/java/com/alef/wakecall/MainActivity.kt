@@ -57,6 +57,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        NotionSync.syncAsync(this)
         render()
     }
 
@@ -118,6 +119,19 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(10) })
 
         if (needsSetup()) setupCard()
+
+        // Something Claude (via Notion) wants to change in settings
+        Prefs.pendingUpdate(this).takeIf { it.isNotBlank() }?.let { raw ->
+            val p = Report.parse(Report.MARK + raw)
+            if (p != null) cardOf(section("Claude wants to change"), note(p.summary),
+                row("Allow", "✓") { Report.apply(this, p); Prefs.setPendingUpdate(this, ""); render() },
+                row("Deny", "✗") { Prefs.setPendingUpdate(this, ""); render() })
+        }
+
+        // Today: where he is + free time
+        val (nowLine, freeLine) = Schedule.todaySummary(this)
+        cardOf(section("Today"), row("Now", nowLine) { showWeek() },
+            note("Free: " + freeLine.ifBlank { "nothing left today" }))
 
         // Upcoming calls
         val upcoming = upcomingCalls()
@@ -199,7 +213,7 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "No valid ${Report.MARK} block found.", Toast.LENGTH_LONG).show()
                 } else {
                     AlertDialog.Builder(this).setTitle("Apply these changes?").setMessage(parsed.summary)
-                        .setPositiveButton("Apply") { _, _ -> Report.apply(this, parsed); render() }
+                        .setPositiveButton("Apply") { _, _ -> Report.apply(this, parsed); NotionSync.syncAsync(this); render() }
                         .setNegativeButton("Cancel", null).show()
                 }
             }
@@ -351,6 +365,45 @@ class MainActivity : Activity() {
         )
 
         cardOf(
+            section("Secretary routine"),
+            switchRow("Evening review", "Daily: what got done, tomorrow's plan", Prefs.reviewOn(this)) { on ->
+                Prefs.setReviewOn(this, on); reschedule() },
+            row("Review time", Prefs.reviewTime(this)) { pickTime(Prefs.reviewTime(this)) { Prefs.setReviewTime(this, it); reschedule() } },
+            switchRow("Sunday week planning", "Plans next week with you", Prefs.weekPlanOn(this)) { on ->
+                Prefs.setWeekPlanOn(this, on); reschedule() },
+            row("Week planning time (Sun)", Prefs.weekPlanTime(this)) { pickTime(Prefs.weekPlanTime(this)) { Prefs.setWeekPlanTime(this, it); reschedule() } }
+        )
+
+        cardOf(
+            section("Your time"),
+            row("Timetable (dated)", "${Schedule.datedLines(this).size} entries") { editText("Timetable — one per line:\n2026-12-10 09:30-10:20 Hormone receptors", Prefs.scheduleText(this)) { Prefs.setScheduleText(this, it) } },
+            row("Weekly blocks", "${Schedule.weeklyLines(this).size} blocks") { editText("Weekly — one per line:\nWed 20:00-21:30 Turkish class", Prefs.weeklyText(this)) { Prefs.setWeeklyText(this, it) } },
+            switchRow("Read phone calendar", "Google Calendar etc. — read-only", Prefs.calendarOn(this)) { on ->
+                Prefs.setCalendarOn(this, on)
+                if (on && checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 2)
+            },
+            row("Absences", Report.absencesText(this).lines().first().take(34)) {
+                AlertDialog.Builder(this).setTitle("Absences").setMessage(Report.absencesText(this))
+                    .setPositiveButton("Close", null)
+                    .setNegativeButton("Clear") { _, _ -> Prefs.setAbsences(this, org.json.JSONArray()); render() }.show()
+            }
+        )
+
+        cardOf(
+            section("Notion — connects the app to Claude chat"),
+            row("Integration key", if (Prefs.notionKey(this).isBlank()) "Not set" else "••••" + Prefs.notionKey(this).takeLast(4)) {
+                editText("Notion integration key (ntn_…)", Prefs.notionKey(this), password = true) { Prefs.setNotionKey(this, it); NotionSync.schedulePeriodic(this) } },
+            row("WakeCall page link", if (Prefs.notionPage(this).isBlank()) "Not set" else "Set") {
+                editText("Link of the Notion page shared with the integration", Prefs.notionPage(this)) { Prefs.setNotionPage(this, it); NotionSync.schedulePeriodic(this) } },
+            row("Sync now", Prefs.notionStatus(this).take(30)) {
+                Toast.makeText(this, "Syncing…", Toast.LENGTH_SHORT).show()
+                val app = applicationContext
+                Thread { val r = NotionSync.sync(app); runOnUiThread { Toast.makeText(this, "Notion: $r", Toast.LENGTH_LONG).show(); render() } }.start()
+            }
+        )
+
+        cardOf(
             row("Claude API key", maskedKey()) { editApiKey() },
             row("Gemini key (live calls)", if (Prefs.geminiKey(this).isBlank()) "Not set" else "••••" + Prefs.geminiKey(this).takeLast(4)) { editGeminiKey() }
         )
@@ -367,6 +420,24 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "Test call in ~1 min. Lock your phone.", Toast.LENGTH_LONG).show()
             }
         })
+    }
+
+    private fun pickTime(cur: String, onSet: (String) -> Unit) {
+        val (h, m) = cur.split(":").map { it.toIntOrNull() ?: 0 }
+        TimePickerDialog(this, { _, hh, mm -> onSet("%02d:%02d".format(hh, mm)) }, h, m, true).show()
+    }
+
+    private fun editText(title: String, value: String, password: Boolean = false, onSave: (String) -> Unit) {
+        val et = field(value, "", if (password) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE).apply { if (!password) { minLines = 6; gravity = Gravity.TOP } }
+        AlertDialog.Builder(this).setTitle(title).setView(dialogBox(et))
+            .setPositiveButton("Save") { _, _ -> onSave(et.text.toString()); render() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showWeek() {
+        AlertDialog.Builder(this).setTitle("Your time").setMessage(Schedule.context(this))
+            .setPositiveButton("Close", null).show()
     }
 
     private fun prettyVoice(name: String): String {

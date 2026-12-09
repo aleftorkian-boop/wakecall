@@ -200,6 +200,7 @@ class ManagerChatActivity : Activity() {
 
     private fun applyNow(p: Report.Parsed) {
         Report.apply(this, p)
+        NotionSync.syncAsync(this)
         note("✓ Updated — " + p.summary.replace("\n", " · "))
         scrollDown()
     }
