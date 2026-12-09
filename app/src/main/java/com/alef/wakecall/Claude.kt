@@ -11,6 +11,7 @@ import java.util.Locale
 
 object Claude {
     const val MODEL = "claude-haiku-5-5"
+    const val STOP_TAG = "[STOP:"
 
     /** Blocking call — run off the main thread. Returns reply text, or a string starting with [ERROR]. */
     fun chat(c: Context, system: String, msgs: List<Pair<String, String>>, maxTokens: Int): String {
@@ -37,12 +38,19 @@ object Claude {
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val txt = stream?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299) return "[ERROR] HTTP $code ${txt.take(200)}"
-            val arr = JSONObject(txt).getJSONArray("content")
+            val res = JSONObject(txt)
+            val arr = res.getJSONArray("content")
             val sb = StringBuilder()
+            val types = mutableListOf<String>()
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
+                types.add(o.optString("type"))
                 if (o.optString("type") == "text") sb.append(o.optString("text"))
             }
+            val stop = res.optString("stop_reason")
+            // Tell the caller when a reply didn't finish normally, instead of silently using half a reply.
+            if (stop.isNotBlank() && stop != "end_turn" && stop != "stop_sequence")
+                sb.append("\n" + STOP_TAG + stop + " out=" + (res.optJSONObject("usage")?.optInt("output_tokens") ?: -1) + " blocks=" + types.joinToString("/"))
             sb.toString().trim()
         } catch (e: Exception) {
             "[ERROR] ${e.javaClass.simpleName}: ${e.message}"

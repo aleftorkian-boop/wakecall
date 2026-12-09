@@ -169,7 +169,7 @@ class ManagerChatActivity : Activity() {
         while (msgs.isNotEmpty() && msgs.first().first != "user") msgs.removeAt(0)
 
         Thread {
-            val reply = Claude.chat(app, systemPrompt(app), msgs, 700)
+            val reply = Claude.chat(app, systemPrompt(app), msgs, 1500)
             main.post { onReply(thinking, reply) }
         }.start()
     }
@@ -177,6 +177,9 @@ class ManagerChatActivity : Activity() {
     private fun onReply(view: TextView, reply: String) {
         busy = false
         if (reply.startsWith("[ERROR]")) { view.text = "Couldn't reach Claude: ${reply.removePrefix("[ERROR]").trim()}"; return }
+        val stopAt = reply.indexOf(Claude.STOP_TAG)
+        if (stopAt >= 0) note("⚠ Claude's reply ended early (" + reply.substring(stopAt + Claude.STOP_TAG.length).trim() + "). Ask again or send this to Claude chat.")
+        val reply = if (stopAt >= 0) reply.substring(0, stopAt).trim() else reply
         val at = reply.indexOf(Report.MARK)
         val shown = (if (at >= 0) reply.substring(0, at) else reply).trim().removeSuffix("```").trim()
         view.text = shown.ifBlank { "Done." }

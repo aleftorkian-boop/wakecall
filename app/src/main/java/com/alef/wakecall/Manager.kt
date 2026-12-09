@@ -217,7 +217,7 @@ IMPORTANT: a change only happens if you output the block. Never say "done", "add
     /** Blocking: carry out a change he asked for during a live call. Settings changes need his OK in the app, so they're skipped. */
     fun applyInstruction(c: Context, instruction: String, transcript: String): String {
         val r = Claude.chat(c, chatSystem(c), listOf("user" to
-            "Instruction from his live phone call — do it now, reply in one short sentence:\n$instruction\n\nCall so far:\n${transcript.takeLast(2000)}"), 700)
+            "Instruction from his live phone call — do it now, reply in one short sentence:\n$instruction\n\nCall so far:\n${transcript.takeLast(2000)}"), 1500)
         if (r.startsWith("[ERROR]")) return "Couldn't reach the manager; nothing was changed."
         val parsed = Report.parse(r) ?: return "Nothing was changed. Manager says: " + r.substringBefore(Report.MARK).trim().take(200)
         val noSettings = if (Report.needsPermission(parsed)) Report.withoutSettings(parsed) else parsed
@@ -272,13 +272,13 @@ Rules:
             val body = r.replace("```json", "").replace("```", "")
             JSONObject(body.substring(body.indexOf('{'), body.lastIndexOf('}') + 1))
         } catch (_: Exception) { null }
-        var r = Claude.chat(c, system, listOf("user" to user), 1500)
+        var r = Claude.chat(c, system, listOf("user" to user), 2500)
         if (r.startsWith("[ERROR]")) { Prefs.setLastReview(c, "failed $stamp: ${r.removePrefix("[ERROR]").trim().take(120)}"); return }
         var json = parseJson(r)
         if (json == null) {
             // One retry: show it its own bad reply and ask for valid JSON only.
             r = Claude.chat(c, system, listOf("user" to user, "assistant" to r.take(2000),
-                "user" to "That wasn't valid JSON. Reply again with ONLY the JSON object, nothing else."), 1500)
+                "user" to "That wasn't valid JSON. Reply again with ONLY the JSON object, nothing else."), 2500)
             json = if (r.startsWith("[ERROR]")) null else parseJson(r)
         }
         if (json == null) {
