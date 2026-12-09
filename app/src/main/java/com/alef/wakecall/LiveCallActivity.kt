@@ -462,6 +462,7 @@ class LiveCallActivity : Activity() {
 
     private fun onConnected(w: WebSocket) {
         if (ended) return
+        CallService.start(this) // keeps mic + audio alive if the screen locks
         status.text = ""
         connectedAt = System.currentTimeMillis()
         main.post(ticker)
@@ -512,6 +513,7 @@ class LiveCallActivity : Activity() {
     }
 
     private fun stopAudio() {
+        CallService.stop(this)
         releaseProximity()
         try { mic?.stop() } catch (_: Exception) { }
         try { player?.release() } catch (_: Exception) { }
@@ -562,6 +564,22 @@ class LiveCallActivity : Activity() {
     override fun onBackPressed() {
         if (mode == Scheduler.MODE_WAKE) Toast.makeText(this, "Nice try. Hold 'hang up'.", Toast.LENGTH_SHORT).show()
         else hangUp(normal = false)
+    }
+
+    // Wake-up call: leaving the screen (Home / power button) doesn't end it — it nags until he's back.
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (mode == Scheduler.MODE_WAKE && !ended) CallService.nag(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (mode == Scheduler.MODE_WAKE && !ended && !isFinishing) CallService.nag(this)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        CallService.unnag(this)
     }
 
     override fun onDestroy() {

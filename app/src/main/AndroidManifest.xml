@@ -3,6 +3,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
@@ -49,6 +52,9 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity android:name=".CallHistoryActivity" android:exported="false" />
+
+        <service android:name=".CallService" android:exported="false"
+            android:foregroundServiceType="microphone|mediaPlayback" />
 
         <receiver android:name=".AlarmReceiver" android:exported="false" />
         <receiver android:name=".SyncReceiver" android:exported="false" />

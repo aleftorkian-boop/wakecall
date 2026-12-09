@@ -195,8 +195,8 @@ class ManagerChatActivity : Activity() {
                 note("⚠ The manager tried to make a change but the update was unreadable. Nothing was changed — ask again.")
                 save("assistant", "[The update block in my last reply was invalid; nothing was applied.]")
             }
-        } else if (Regex("^\\s*done\\b|\\b(I'?ve|I have|I'll|I will|I)\\s+(just\\s+)?(added|set|scheduled|updated|moved|cancel+ed|removed|booked|saved|changed)\\b",
-                RegexOption.IGNORE_CASE).containsMatchIn(shown)) {
+        } else if (shown.split(Regex("(?<=[.!?])\\s+")).filter { !it.trim().endsWith("?") }.joinToString(" ").let { claims -> Regex("^\\s*done\\b|\\b(I'?ve|I have|I'll|I will|I)\\s+(just\\s+)?(added|set|scheduled|updated|moved|cancel+ed|removed|booked|saved|changed)\\b",
+                RegexOption.IGNORE_CASE).containsMatchIn(claims) }) {
             // It claims an action but sent no update: say so instead of pretending.
             note("⚠ Nothing was changed — the manager didn't send an update. Ask again.")
             save("assistant", "[I said it was done but sent no update block, so nothing changed.]")
