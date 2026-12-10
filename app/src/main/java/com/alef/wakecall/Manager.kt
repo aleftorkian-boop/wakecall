@@ -100,6 +100,13 @@ ${openTasks(c)}
 PLAN: ${Prefs.plan(c).ifBlank { "(none)" }}
 PLANNED CALLS:
 ${upcoming(c)}
+GOALS (priority order — every decision serves these):
+${Study.goalsText(c)}
+MASTER PLAN (from Claude chat — the strategy; follow it, only adjust timing):
+${Prefs.masterPlan(c).ifBlank { "(none yet)" }}
+STUDY: ${Study.summary(c)}
+NEXT STUDY ITEMS:
+${Study.nextText(c, 6)}
 PRESSURE: ${Brain.pressureText(c)}
 LAST WEEK REPORT: ${Prefs.weekReport(c).lines().drop(1).joinToString(" ").take(500).ifBlank { "(none yet)" }}
 LAST NOTES:
@@ -176,6 +183,14 @@ ${Schedule.context(c).lines().take(5).joinToString("\n")}
 
 Absences (exact — never estimate these numbers): ${Report.absencesText(c).lines().first()}
 
+Goals (priority order): ${Study.goalsText(c).lines().joinToString("; ")}
+Study status: ${Study.summary(c)}
+Next study item: ${Study.nextText(c, 1)}
+Master plan (strategy from Claude): ${Prefs.masterPlan(c).lines().take(6).joinToString(" | ").ifBlank { "(none)" }}
+
+How he works best: he focuses well when he isn't crushed by everything at once and isn't lost in time. So: always anchor him in time ("it's 17:40, next is…"), give ONE thing at a time with a clear end time, never recite the whole backlog or every deadline in one call.
+Study: when he says he studied something today, ask which lecture and how long it took (same day), so the plan learns his pace.
+
 Open tasks:
 ${Manager.tasksText(c).lines().filter { it.startsWith("•") }.joinToString("\n").ifBlank { "(none)" }}
 
@@ -249,6 +264,7 @@ Calls:
 - "Don't call me until X" / "no calls tonight" = "quiet_until":"yyyy-MM-dd HH:mm" (no check-ins or planned calls until then; wake-up calls still ring). Use "quiet_until":"" to end quiet time. Never delete or move a wake-up call for this — only if he explicitly asks to change that wake-up.
 - "Forget X" / "remove that note" = "drop_notes":[note numbers from LAST NOTES].
 - New fixed events: "schedule_add":["yyyy-MM-dd HH:mm-HH:mm Title"]; remove: "schedule_remove":["text to match"]. Weekly: "weekly_add":["Wed 20:00-21:30 Turkish class"], "weekly_remove":["Turkish"]. Phone-calendar events he does NOT actually attend: "calendar_ignore":["title text"].
+- Study ledger: "lectures":[{"title":"part of title","date":"yyyy-MM-dd","status":"missed|attended|studied|reviewed"}]; his pace: "study_min":45. Goals and the master plan are set by Claude chat — don't change them; if he wants different priorities, tell him to raise it there.
 - Missed class: "absence":{"committee":"MED305","hours":n,"note":"..."} (use the schedule to count hours). Set a known total: "absence_set":{"committee":"MED305","hours":7}. Limits differ per committee: "absence_limit":{"committee":"MED305","hours":12} — ask him when unknown.
 - "When am I free?" → answer from HIS TIME. "What should I do now?" → one task from the plan that fits the current free slot, with a time.
 Never output the block when nothing changes.
@@ -316,11 +332,14 @@ Return ONLY compact JSON:
  "calls":[{"in_h":hours_from_now,"why":"short reason"}],
  "promised":[{"in_min":minutes_from_now OR "at":"yyyy-MM-dd HH:mm","why":"short reason"}],
  "kept":n, "broken":n,
+ "lectures":[{"title":"part of the lecture title","date":"yyyy-MM-dd or empty","status":"missed|attended|studied|reviewed"}],
+ "study_min": minutes one lecture took him today (only if he said),
  "start_checks":[{"at":"yyyy-MM-dd HH:mm","why":"started X?"}]}
 Rules:
 - Responsibilities = ongoing areas of his life (numbered list). Only add/remove/edit when he clearly said so (started, finished, dropped, changed). If unsure, leave it. Don't re-do anything he recently undid.
 - tasks = the FULL updated list of concrete to-dos (max 10); mark done ones done:true, drop old done ones.
 - "No calls tonight" / "don't call me" = quiet_until (until the next morning), NEVER deleting or moving calls. Wake-up calls are never moved or removed by you.
+- lectures = study-ledger changes he reported: skipped class → those lectures "missed"; studied/caught up on one → "studied"; went over it again → "reviewed". Use titles from NEXT STUDY ITEMS / the timetable.
 - kept/broken = how many of his EARLIER commitments (in LAST NOTES / PLAN / LAST CALLS) this call showed he kept or broke (did it, or didn't / started late). 0 and 0 if the call didn't touch any.
 - start_checks = for every "I'll start X at T" he committed to in THIS call, one check at T + 15 min ("started X?"). Skip if T is less than 20 minutes away or already has a call.
 - promised = every call-back he ASKED for in this call ("call me in 5 minutes", "remind me after 12:30") or that the voice PROMISED him ("I'll call you in 5 minutes") and that isn't already in PLANNED CALLS. Exact time, any hour, even 5 minutes ahead. Never put these in "calls".

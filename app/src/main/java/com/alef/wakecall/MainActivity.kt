@@ -241,6 +241,15 @@ class MainActivity : Activity() {
             row(timeFmt.format(Date(t)), why.removePrefix(Report.ASKED).removePrefix(Report.AUTO)) {}
         }).toTypedArray())
 
+        // Study: one next thing + where he stands (not the whole mountain)
+        Study.next(this, 1).firstOrNull()?.let { l ->
+            val what = when (l.status) { "studied" -> "Review"; "missed" -> "Catch up"; else -> "Study" }
+            val verdict = Study.summary(this).substringAfterLast("→ ").trim()
+            cardOf(section("Study", "Lectures ›") { showLectures() },
+                row("$what: ${l.title}", "✓") { Study.set(this, l.key, if (l.status == "studied") "reviewed" else "studied"); render() },
+                note("MED305: $verdict"))
+        }
+
         // Up next: top open tasks
         val open = allTasks().filter { !it.third }
         if (open.isNotEmpty()) {
@@ -273,6 +282,22 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showLectures() {
+        val ls = Study.lectures(this)
+        if (ls.isEmpty()) { Toast.makeText(this, "No lectures in the timetable", Toast.LENGTH_SHORT).show(); return }
+        val icon = mapOf("upcoming" to "·", "attended" to "○", "missed" to "✗", "studied" to "◐", "reviewed" to "●")
+        val items = ls.map { "${icon[it.status] ?: "·"}  ${it.date.substring(5)}  ${it.title}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Lectures · ✗ missed ○ attended ◐ studied ● reviewed")
+            .setItems(items) { _, i ->
+                val l = ls[i]
+                val opts = arrayOf("attended", "missed", "studied", "reviewed", "upcoming")
+                AlertDialog.Builder(this).setTitle(l.title)
+                    .setSingleChoiceItems(opts, opts.indexOf(l.status)) { d, j ->
+                        Study.set(this, l.key, opts[j]); d.dismiss(); render(); NotionSync.syncAsync(applicationContext)
+                    }.show()
+            }.setPositiveButton("Close", null).show()
+    }
+
     // ---------- Tasks ----------
 
     private fun renderTasks() {
@@ -295,6 +320,10 @@ class MainActivity : Activity() {
 
     private fun renderLife() {
         pageTitle("Life", "What Athena knows and keeps track of")
+        cardOf(section("Goals"), note(Study.goalsText(this)),
+            note("Master plan:\n" + Prefs.masterPlan(this).ifBlank { "(Claude chat writes it via Notion)" }))
+        cardOf(section("Study", "Lectures ›") { showLectures() }, note(Study.summary(this)),
+            note("Next:\n" + Study.nextText(this, 4)))
         val (nowLine, _) = Schedule.todaySummary(this)
         cardOf(section("Schedule"), row("This week", "Open ›") { showWeek() }, note(nowLine))
         Report.absencesText(this).takeIf { it.isNotBlank() }?.let { cardOf(section("Absences"), note(it.trim())) }

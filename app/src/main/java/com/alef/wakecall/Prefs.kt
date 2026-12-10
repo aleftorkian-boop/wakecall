@@ -113,6 +113,15 @@ object Prefs {
     fun calIgnore(c: Context): List<String> = (p(c).getString("calIgnore", "") ?: "").split("\n").filter { it.isNotBlank() }
     fun addCalIgnore(c: Context, l: List<String>) =
         p(c).edit().putString("calIgnore", (calIgnore(c) + l.map { it.trim() }).distinct().joinToString("\n")).apply()
+    // --- study + goals (one shared picture) ---
+    fun ledger(c: Context) = p(c).getString("ledger", "{}") ?: "{}"
+    fun setLedger(c: Context, v: String) = p(c).edit().putString("ledger", v).apply()
+    fun studyMin(c: Context) = p(c).getInt("studyMin", 45)
+    fun setStudyMin(c: Context, v: Int) = p(c).edit().putInt("studyMin", v.coerceIn(10, 240)).apply()
+    fun goals(c: Context): JSONArray = try { JSONArray(p(c).getString("goals", "[]")) } catch (_: Exception) { JSONArray() }
+    fun setGoals(c: Context, a: JSONArray) = p(c).edit().putString("goals", a.toString()).apply()
+    fun masterPlan(c: Context) = p(c).getString("masterPlan", "") ?: ""
+    fun setMasterPlan(c: Context, v: String) { p(c).edit().putString("masterPlan", v.trim().take(2500)).apply(); Widgets.refresh(c) }
     fun lastCallEnd(c: Context) = p(c).getLong("lastCallEnd", 0L)
     fun setLastCallEnd(c: Context) = p(c).edit().putLong("lastCallEnd", System.currentTimeMillis()).apply()
     fun planStatus(c: Context) = p(c).getString("planStatus", "never") ?: "never"

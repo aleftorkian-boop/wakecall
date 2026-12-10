@@ -40,6 +40,10 @@ object Report {
         sb.append("\nSCHEDULE\n").append(Schedule.context(c)).append("\n")
         sb.append("\nABSENCES\n").append(absencesText(c)).append("\n")
         sb.append("\nSETTINGS\n").append(settingsSummary(c)).append("\n")
+        sb.append("\nGOALS\n").append(Study.goalsText(c)).append("\n")
+        sb.append("\nMASTER PLAN (from Claude chat)\n").append(Prefs.masterPlan(c).ifBlank { "(none yet)" }).append("\n")
+        sb.append("\nSTUDY\n").append(Study.summary(c)).append("\nNext:\n").append(Study.nextText(c, 6)).append("\n")
+        sb.append("Ledger:\n").append(Study.ledgerText(c).ifBlank { "(no lectures)" }).append("\n")
         sb.append("\nTASKS\n").append(Manager.tasksText(c).ifBlank { "(none)" }).append("\n")
         sb.append("\nPLAN\n").append(Prefs.plan(c).ifBlank { "(none)" }).append("\n")
 
@@ -91,6 +95,10 @@ object Report {
         val parts = mutableListOf<String>()
         json.optJSONArray("responsibilities")?.let { parts.add("Responsibilities: ${it.length()} items (replaces the list)") }
         json.optJSONArray("tasks")?.let { parts.add("Tasks: ${it.length()} (replaces the list)") }
+        json.optJSONArray("goals")?.let { parts.add("Goals: ${it.length()}") }
+        if (json.has("master_plan")) parts.add("Master plan: updated")
+        json.optJSONArray("lectures")?.let { parts.add("Lectures: ${it.length()} status change(s)") }
+        if (json.has("study_min")) parts.add("Study pace: ${json.optInt("study_min")} min/lecture")
         if (json.has("plan")) parts.add("Plan: updated")
         json.optJSONArray("calls")?.let { parts.add("Planned calls: ${it.length()} (replaces the queue)") }
         json.optJSONArray("add_calls")?.let { parts.add("New call${if (it.length() > 1) "s" else ""}: ${it.length()}") }
@@ -209,6 +217,9 @@ object Report {
         fun strs(k: String) = j.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it) } }
         strs("schedule_remove")?.let { Schedule.removeDated(c, it) }
         strs("calendar_ignore")?.let { Prefs.addCalIgnore(c, it) }
+        j.optJSONArray("goals")?.let { Prefs.setGoals(c, it) }
+        if (j.has("master_plan")) Prefs.setMasterPlan(c, j.optString("master_plan"))
+        Study.applyFrom(c, j)
         strs("schedule_add")?.let { Schedule.addDated(c, it) }
         strs("weekly_remove")?.let { Schedule.removeWeekly(c, it) }
         strs("weekly_add")?.let { Schedule.addWeekly(c, it) }
