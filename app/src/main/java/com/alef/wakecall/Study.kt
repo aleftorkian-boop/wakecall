@@ -122,7 +122,12 @@ object Study {
     /** What to study next, in order: missed (oldest first), attended, then reviews. */
     fun next(c: Context, n: Int = 5): List<Lec> {
         val ls = lectures(c)
-        return (ls.filter { it.status == "missed" } + ls.filter { it.status == "attended" } + ls.filter { it.status == "studied" }).take(n)
+        val queue = ls.filter { it.status == "missed" } + ls.filter { it.status == "attended" } + ls.filter { it.status == "studied" }
+        // Whatever today's plan names comes first, so the app and the plan never disagree.
+        val plan = Prefs.plan(c).lowercase()
+        fun inPlan(l: Lec) = l.title.substringBefore("(").trim().lowercase().split(" ")
+            .filter { it.length > 3 }.take(2).let { w -> w.isNotEmpty() && w.all { plan.contains(it) } }
+        return (queue.filter { inPlan(it) } + queue.filterNot { inPlan(it) }).take(n)
     }
 
     fun nextText(c: Context, n: Int = 5) = next(c, n).joinToString("\n") {

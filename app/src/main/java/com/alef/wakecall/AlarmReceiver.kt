@@ -54,6 +54,14 @@ class AlarmReceiver : BroadcastReceiver() {
                     }
                 }
                 Prefs.setCurrentReason(c, reason)
+                // The daily wake-up already covers this morning? Don't ring twice.
+                if (reason.contains("wake", ignoreCase = true) && Prefs.wakeEnabled(c)) {
+                    val cal = java.util.Calendar.getInstance()
+                    val daily = (cal.clone() as java.util.Calendar).apply {
+                        set(java.util.Calendar.HOUR_OF_DAY, Prefs.wakeHour(c)); set(java.util.Calendar.MINUTE, Prefs.wakeMin(c))
+                    }.timeInMillis
+                    if (kotlin.math.abs(System.currentTimeMillis() - daily) < 20 * 60_000L) return
+                }
                 // A planned call about waking up rings as a real wake-up call.
                 if (reason.contains("wake", ignoreCase = true)) {
                     Prefs.setOneOffWake(c, true)
