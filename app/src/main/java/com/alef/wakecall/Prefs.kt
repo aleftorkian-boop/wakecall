@@ -109,6 +109,10 @@ object Prefs {
     /** 0 = soft, 1 = balanced, 2 = strict */
     fun tone(c: Context) = p(c).getInt("tone", 1)
     // --- manager brain ---
+    /** Calendar event titles to ignore (things he doesn't actually attend). */
+    fun calIgnore(c: Context): List<String> = (p(c).getString("calIgnore", "") ?: "").split("\n").filter { it.isNotBlank() }
+    fun addCalIgnore(c: Context, l: List<String>) =
+        p(c).edit().putString("calIgnore", (calIgnore(c) + l.map { it.trim() }).distinct().joinToString("\n")).apply()
     fun lastCallEnd(c: Context) = p(c).getLong("lastCallEnd", 0L)
     fun setLastCallEnd(c: Context) = p(c).edit().putLong("lastCallEnd", System.currentTimeMillis()).apply()
     fun planStatus(c: Context) = p(c).getString("planStatus", "never") ?: "never"

@@ -100,6 +100,7 @@ object Report {
         json.optJSONObject("settings")?.let { st -> settingsLines(st).forEach { parts.add(it) } }
         json.optJSONArray("schedule_add")?.let { parts.add("Schedule: +${it.length()} event(s)") }
         json.optJSONArray("schedule_remove")?.let { parts.add("Schedule: remove ${it.length()} match(es)") }
+        json.optJSONArray("calendar_ignore")?.let { parts.add("Calendar: ignore ${it.length()} kind(s) of event") }
         json.optJSONArray("weekly_add")?.let { parts.add("Weekly: +${it.length()} block(s)") }
         json.optJSONArray("weekly_remove")?.let { parts.add("Weekly: remove ${it.length()}") }
         json.optJSONObject("absence")?.let { parts.add("Absence: ${it.optString("committee")} +${it.optDouble("hours")} h") }
@@ -207,6 +208,7 @@ object Report {
         if (j.has("quiet_until")) setQuiet(c, j.optString("quiet_until"))
         fun strs(k: String) = j.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it) } }
         strs("schedule_remove")?.let { Schedule.removeDated(c, it) }
+        strs("calendar_ignore")?.let { Prefs.addCalIgnore(c, it) }
         strs("schedule_add")?.let { Schedule.addDated(c, it) }
         strs("weekly_remove")?.let { Schedule.removeWeekly(c, it) }
         strs("weekly_add")?.let { Schedule.addWeekly(c, it) }

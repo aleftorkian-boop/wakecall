@@ -79,6 +79,7 @@ object Schedule {
                 null, null, CalendarContract.Instances.BEGIN)?.use { cur ->
                 while (cur.moveToNext()) {
                     val title = cur.getString(0) ?: "Event"
+                    if (Prefs.calIgnore(c).any { title.contains(it, ignoreCase = true) }) continue
                     val allDay = cur.getInt(3) == 1
                     if (allDay) out.add(Block(from, from, "[all day] $title"))
                     else out.add(Block(maxOf(cur.getLong(1), from), minOf(cur.getLong(2), to), "📅 $title"))
