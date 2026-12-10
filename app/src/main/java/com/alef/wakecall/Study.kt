@@ -18,7 +18,7 @@ object Study {
 
     private val full get() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
     private val re = Regex("""^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\s+(.+)$""")
-    private val notLecture = Regex("shift|ebrişem|ebrisem|therapy|turkish|exam|advisor|career|kariyer|pbl|gölbaşı|golbasi|med321|research project",
+    private val notLecture = Regex("shift|ebrişem|ebrisem|therapy|turkish|turk301|eng-301|eng 301|med307|elective|exam|advisor|career|kariyer|pbl|gölbaşı|golbasi|med321|research project",
         RegexOption.IGNORE_CASE)
 
     private fun isLecture(title: String) = title.contains("(") && !notLecture.containsMatchIn(title)

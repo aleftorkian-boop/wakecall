@@ -219,10 +219,10 @@ object Report {
         strs("calendar_ignore")?.let { Prefs.addCalIgnore(c, it) }
         j.optJSONArray("goals")?.let { Prefs.setGoals(c, it) }
         if (j.has("master_plan")) Prefs.setMasterPlan(c, j.optString("master_plan"))
-        Study.applyFrom(c, j)
         strs("schedule_add")?.let { Schedule.addDated(c, it) }
         strs("weekly_remove")?.let { Schedule.removeWeekly(c, it) }
         strs("weekly_add")?.let { Schedule.addWeekly(c, it) }
+        Study.applyFrom(c, j)   // after the timetable changes, so new lectures can be marked
         j.optJSONObject("absence_limit")?.let { o ->
             if (o.optDouble("hours", 0.0) > 0) Prefs.setAbsenceLimit(c, o.optString("committee", "?"), o.optDouble("hours"))
         }
@@ -247,7 +247,7 @@ object Report {
             val out = JSONArray()
             for (i in 0 until minOf(a.length(), 15)) {
                 val o = a.optJSONObject(i) ?: continue
-                out.put(JSONObject().put("task", o.optString("t", o.optString("task")))
+                out.put(JSONObject().put("task", listOf("t", "task", "title", "name", "text").map { k -> o.optString(k) }.firstOrNull { it.isNotBlank() } ?: "")
                     .put("due", o.optString("due"))
                     .put("status", if (o.optBoolean("done")) "done" else "open"))
             }
