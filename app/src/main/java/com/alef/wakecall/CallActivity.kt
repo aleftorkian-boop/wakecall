@@ -439,6 +439,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     private fun hangUp(byClaude: Boolean) {
         if (ended) return
         ended = true
+        Prefs.setLastCallEnd(applicationContext)
         listening = false
         speaking = false
         bargeIn.stop()

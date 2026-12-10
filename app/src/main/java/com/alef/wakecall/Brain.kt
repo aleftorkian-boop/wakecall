@@ -40,9 +40,17 @@ Rules:
 - Write in English. JSON only.
 """.trim()
         val user = Manager.packet(c, Scheduler.MODE_PLANNED) + "\nPRESSURE: " + pressureText(c)
-        val r = Claude.chat(c, system, listOf("user" to user), 1800)
-        if (r.startsWith("[ERROR]")) return
-        val json = try { JSONObject(r.substring(r.indexOf('{'), r.lastIndexOf('}') + 1)) } catch (_: Exception) { return }
+        val stamp = SimpleDateFormat("EEE HH:mm", Locale.US).format(Date())
+        fun parse(r: String) = try { JSONObject(r.substring(r.indexOf('{'), r.lastIndexOf('}') + 1)) } catch (_: Exception) { null }
+        var r = Claude.chat(c, system, listOf("user" to user), 3000)
+        if (r.startsWith("[ERROR]")) { Prefs.setPlanStatus(c, "failed $stamp: ${r.take(100)}"); return }
+        var json = parse(r)
+        if (json == null) {
+            r = Claude.chat(c, system, listOf("user" to user, "assistant" to r.take(2500),
+                "user" to "That wasn't complete valid JSON. Reply again with ONLY the JSON, shorter (max 8 blocks, 8 tasks)."), 3000)
+            json = if (r.startsWith("[ERROR]")) null else parse(r)
+        }
+        if (json == null) { Prefs.setPlanStatus(c, "failed $stamp: unreadable reply"); return }
 
         val blocks = json.optJSONArray("blocks")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } } ?: emptyList()
         val rest = json.optString("plan")
@@ -72,6 +80,7 @@ Rules:
             Scheduler.schedulePlanned(c)
         }
         Prefs.setDayPlanned(c, today)
+        Prefs.setPlanStatus(c, "OK $stamp (${blocks.size} blocks)")
         Prefs.addNote(c, full.format(Date()) + ": Day planned (${blocks.size} blocks).")
         NotionSync.syncAsync(c)
     }

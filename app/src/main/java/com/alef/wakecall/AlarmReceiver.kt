@@ -18,6 +18,8 @@ class AlarmReceiver : BroadcastReceiver() {
         if (!test && (mode == Scheduler.MODE_REVIEW || mode == Scheduler.MODE_WEEK)) {
             Scheduler.scheduleRoutines(c)
             if (System.currentTimeMillis() < Prefs.quietUntil(c)) return
+            // Just talked (e.g. a planned evening call a minute ago)? The evening review is covered.
+            if (mode == Scheduler.MODE_REVIEW && System.currentTimeMillis() - Prefs.lastCallEnd(c) < 20 * 60_000L) return
             val reason = if (mode == Scheduler.MODE_WEEK)
                 "Week planning: go through next week with him — classes, exams, shifts, tasks — and set the plan"
                 else "Evening review: what got done today, what moves, and tomorrow's plan + alarm time"
@@ -38,6 +40,12 @@ class AlarmReceiver : BroadcastReceiver() {
                 val reason = Scheduler.popPlanned(c)
                 val quiet = System.currentTimeMillis() < Prefs.quietUntil(c)
                 if (quiet && !reason.contains("wake", ignoreCase = true)) return
+                // Don't ring twice in a row: his own requests and wake-ups still ring; others wait 15 min after the last call.
+                if (!reason.contains("wake", ignoreCase = true) && !reason.startsWith(Report.ASKED) &&
+                    System.currentTimeMillis() - Prefs.lastCallEnd(c) < 10 * 60_000L) {
+                    Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + (Prefs.lastCallEnd(c) + 15 * 60_000L to reason))
+                    Scheduler.schedulePlanned(c); return
+                }
                 // Never interrupt a class with a check-in (wake-ups and calls he asked for still ring).
                 if (!reason.contains("wake", ignoreCase = true) && !reason.startsWith(Report.ASKED)) {
                     Schedule.busyAt(c, System.currentTimeMillis())?.let { b ->

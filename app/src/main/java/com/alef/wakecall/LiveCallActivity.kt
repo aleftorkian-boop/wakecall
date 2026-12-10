@@ -565,6 +565,7 @@ class LiveCallActivity : Activity() {
     private fun hangUp(normal: Boolean) {
         if (ended) return
         ended = true
+        Prefs.setLastCallEnd(applicationContext)
         main.removeCallbacksAndMessages(null)
         stopAudio()
         if (mode == Scheduler.MODE_WAKE) {

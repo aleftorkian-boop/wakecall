@@ -59,7 +59,9 @@ object Schedule {
             if (m.groupValues[1].take(3).equals(dow, ignoreCase = true))
                 out.add(Block(at(day, m.groupValues[2]), at(day, m.groupValues[3]), m.groupValues[4]))
         }
-        out.addAll(calendarBlocks(c, day.timeInMillis, day.timeInMillis + 86_400_000L))
+        val cal = calendarBlocks(c, day.timeInMillis, day.timeInMillis + 86_400_000L)
+            .filter { e -> out.none { kotlin.math.abs(it.start - e.start) < 6 * 60_000L && kotlin.math.abs(it.end - e.end) < 6 * 60_000L } }
+        out.addAll(cal)
         return out.sortedBy { it.start }
     }
 

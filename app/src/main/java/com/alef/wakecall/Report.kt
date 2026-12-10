@@ -64,6 +64,7 @@ object Report {
 
         sb.append("\nMANAGER REVIEW STATUS: ${Prefs.lastReview(c)}\n")
         sb.append("PRESSURE: ${Brain.pressureText(c)}\n")
+        sb.append("DAY PLAN STATUS: ${Prefs.planStatus(c)}\n")
         Prefs.weekReport(c).takeIf { it.isNotBlank() }?.let { sb.append("\nWEEKLY REPORT (${it.lines().first()})\n${it.lines().drop(1).joinToString("\n")}\n") }
         sb.append("\nNOTES FROM CALLS\n").append(Prefs.notes(c).ifBlank { "(none)" }).append("\n")
 

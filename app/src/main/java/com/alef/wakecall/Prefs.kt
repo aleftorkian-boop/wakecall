@@ -109,6 +109,10 @@ object Prefs {
     /** 0 = soft, 1 = balanced, 2 = strict */
     fun tone(c: Context) = p(c).getInt("tone", 1)
     // --- manager brain ---
+    fun lastCallEnd(c: Context) = p(c).getLong("lastCallEnd", 0L)
+    fun setLastCallEnd(c: Context) = p(c).edit().putLong("lastCallEnd", System.currentTimeMillis()).apply()
+    fun planStatus(c: Context) = p(c).getString("planStatus", "never") ?: "never"
+    fun setPlanStatus(c: Context, v: String) = p(c).edit().putString("planStatus", v).apply()
     fun dayPlanned(c: Context) = p(c).getString("dayPlanned", "") ?: ""
     fun setDayPlanned(c: Context, v: String) = p(c).edit().putString("dayPlanned", v).apply()
     /** Recent promise outcomes, newest last: "k" kept, "b" broken. */
