@@ -183,6 +183,9 @@ $brief
 His time (from his timetable + calendar; use it to answer "when am I free?" exactly):
 ${Schedule.context(c).lines().take(5).joinToString("\n")}
 
+Phone use today (from his phone's usage stats — you DO see this; use it when he asks or when he's drifting):
+${Watchdog.todayText(c).lines().take(4).joinToString("\n")}
+
 Absences (exact — never estimate these numbers): ${Report.absencesText(c).lines().first()}
 
 Goals (priority order): ${Study.goalsText(c).lines().joinToString("; ")}
