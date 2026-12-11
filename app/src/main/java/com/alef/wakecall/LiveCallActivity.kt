@@ -333,7 +333,9 @@ class LiveCallActivity : Activity() {
             .put(JSONObject()
                 .put("name", "update_plan")
                 .put("description", "Make a change he asks for RIGHT NOW: move/cancel/add calls (incl. 'move everything 1 hour later'), " +
-                    "no calls until a time, add/finish tasks, change the plan, forget a note. Returns what was actually done.")
+                    "no calls until a time, add/finish tasks, change the plan, forget a note, and ANY app setting (wake-up time/on/off, " +
+                    "tone, personality, language, voice, allowed hours, random check-ins, lights-out, watchdog). For settings: repeat the change " +
+                    "back to him first and call this only after he says yes. Returns what was actually done.")
                 .put("parameters", JSONObject().put("type", "OBJECT")
                     .put("properties", JSONObject().put("instruction", JSONObject().put("type", "STRING")
                         .put("description", "His request in plain words, with times."))).put("required", JSONArray().put("instruction"))))
@@ -471,7 +473,7 @@ class LiveCallActivity : Activity() {
                         val app = applicationContext
                         val sofar = transcriptSnapshot
                         Thread {
-                            val res = Manager.applyInstruction(app, ins, sofar)
+                            val res = Manager.applyInstruction(app, ins, sofar, allowSettings = mode != Scheduler.MODE_WAKE)
                             sendToolResponse(w, id, name, JSONObject().put("result", res))
                             main.post { if (!ended) status.text = "" }
                         }.start()

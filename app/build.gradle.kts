@@ -10,8 +10,8 @@ android {
         applicationId = "com.alef.wakecall"
         minSdk = 27
         targetSdk = 34
-        versionCode = 59
-        versionName = "9.3"
+        versionCode = 60
+        versionName = "9.4"
     }
     signingConfigs {
         create("fixed") {

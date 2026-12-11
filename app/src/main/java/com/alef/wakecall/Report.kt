@@ -180,6 +180,12 @@ object Report {
             TONES.indexOf(t.lowercase()).takeIf { it >= 0 }?.let { Prefs.setTone(c, it) }
         }
         if (st.has("interrupt")) Prefs.setVoiceInterrupt(c, st.optBoolean("interrupt"))
+        st.optString("personality").takeIf { it.isNotBlank() }?.let { p ->
+            Prefs.setPersona(c, if (p.lowercase().startsWith("strat")) 1 else 0)
+        }
+        time.find(st.optString("lights_out"))?.let { m -> Prefs.setLightsOut(c, "%02d:%02d".format(m.groupValues[1].toInt(), m.groupValues[2].toInt())) }
+        if (st.has("watch_on")) Prefs.setWatchOn(c, st.optBoolean("watch_on"))
+        if (st.has("night_watch_on")) Prefs.setNightWatchOn(c, st.optBoolean("night_watch_on"))
         Scheduler.rescheduleAll(c)
     }
 

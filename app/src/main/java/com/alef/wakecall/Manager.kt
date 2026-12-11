@@ -210,6 +210,7 @@ Rules:
 - Start talking as soon as the call connects — one short line, straight to the point.
 - On a wake-up call: keep him talking until he is clearly awake and has said his first task and start time. If he says "I'm hanging up" or "leave me alone", refuse briefly and keep going; stay calm if he swears. The app blocks end_call until he's really answered.
 - If he just came from something personal (therapy, a doctor, family, a date), first ask briefly how it went and listen; don't dig into details and don't turn it into a task. Then move on.
+- If he asks to change a setting (wake-up time, tone, anything): it's his call. Say once what it costs if it really clashes with something (e.g. a planned block), repeat the change back, and when he says yes, call update_plan. Never refuse, never argue twice. (On a wake-up call itself, settings changes wait until he's up.)
 - Never invent facts (attendance rules, what an event requires, what someone said). If it isn't in your data, say you don't know.
 - Never state where he is or what he did as a fact (e.g. "you just finished class") — you don't know; ask. Same if someone else is on the line.
 - If you promise a call-back ("I'll call you in 5 minutes"), call update_plan with it first.
@@ -262,7 +263,7 @@ Calls:
 - If HE asks to be called (any time, any reason, even "in 1 minute" or at night), always do it and set "asked":true. His own requests ignore the allowed hours.
 - Calls you suggest yourself must fall between ${Prefs.checkStart(c)}:00 and ${Prefs.checkEnd(c)}:00 and have "asked":false.
 - Settings: you may change any setting with a "settings" object; the app asks him to Allow/Deny first. Only include what changes:
-  "settings":{"wake_on":true,"wake_time":"HH:mm","planned_on":true,"random_on":true,"random_per_day":2,"hours":"10-22","voice":"Kore|Puck|Charon|Fenrir|Aoede|Zephyr|Orus|Leda","lang":"en|tr|fa","tone":"soft|balanced|strict","interrupt":true}
+  "settings":{"wake_on":true,"wake_time":"HH:mm","planned_on":true,"random_on":true,"random_per_day":2,"hours":"10-22","voice":"Kore|Puck|Charon|Fenrir|Aoede|Zephyr|Orus|Leda","lang":"en|tr|fa","tone":"soft|balanced|strict","interrupt":true,"personality":"secretary|strategist","lights_out":"HH:mm","watch_on":true,"night_watch_on":true}
   Only change settings when he asks or clearly agrees. You can never see or change API keys.
 - "Wake me up at X" (one time) = an add_calls entry with "type":"wake" and "asked":true. It rings as a real wake-up call.
 - "Wake me every day at X" / turning the daily wake-up on or off = "wake_daily":{"on":true,"time":"HH:mm"} (or {"on":false}).
@@ -280,14 +281,19 @@ IMPORTANT: a change only happens if you output the block. Never say "done", "add
     }
 
     /** Blocking: carry out a change he asked for during a live call. Settings changes need his OK in the app, so they're skipped. */
-    fun applyInstruction(c: Context, instruction: String, transcript: String): String {
+    /** allowSettings: he asked for it himself on a (non-wake-up) call and confirmed it out loud — that is his permission. */
+    fun applyInstruction(c: Context, instruction: String, transcript: String, allowSettings: Boolean = false): String {
         val r = Claude.chat(c, chatSystem(c), listOf("user" to
             "Instruction from his live phone call — do it now, reply in one short sentence:\n$instruction\n\nCall so far:\n${transcript.takeLast(2000)}"), 1500)
         if (r.startsWith("[ERROR]")) return "Couldn't reach the manager; nothing was changed."
         val parsed = Report.parse(r) ?: return "Nothing was changed. Manager says: " + r.substringBefore(Report.MARK).trim().take(200)
+        if (allowSettings) {
+            Report.apply(c, parsed)
+            return "Done: " + parsed.summary.replace("\n", "; ") + "."
+        }
         val noSettings = if (Report.needsPermission(parsed)) Report.withoutSettings(parsed) else parsed
         if (noSettings != null) Report.apply(c, noSettings)
-        val skipped = if (Report.needsPermission(parsed)) " Settings changes weren't applied — he has to ask in the app's manager chat." else ""
+        val skipped = if (Report.needsPermission(parsed)) " Settings can't be changed during a wake-up call — tell him it's done after he's up, or he can change it in the app." else ""
         return "Done: " + (noSettings?.summary?.replace("\n", "; ") ?: "nothing") + "." + skipped
     }
 
