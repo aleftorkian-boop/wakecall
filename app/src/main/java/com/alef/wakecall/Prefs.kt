@@ -268,6 +268,8 @@ object Prefs {
     fun setSurpriseCount(c: Context, day: String, n: Int) = p(c).edit().putString("surpriseDay", day).putInt("surpriseCount", n).apply()
     fun blockFired(c: Context) = p(c).getString("blockFired", "") ?: ""
     fun setBlockFired(c: Context, v: String) = p(c).edit().putString("blockFired", v).apply()
+    fun watchLog(c: Context) = p(c).getString("watchLog", "") ?: ""
+    fun setWatchLog(c: Context, v: String) = p(c).edit().putString("watchLog", v).apply()
     fun nightFired(c: Context) = p(c).getString("nightFired", "") ?: ""
     fun setNightFired(c: Context, v: String) = p(c).edit().putString("nightFired", v).apply()
 }

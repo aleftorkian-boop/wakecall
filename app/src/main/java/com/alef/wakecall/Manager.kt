@@ -269,6 +269,7 @@ Calls:
 - To cancel or move calls, use "calls" with the FULL new list of upcoming calls (same format), which replaces the queue.
 - "Don't call me until X" / "no calls tonight" = "quiet_until":"yyyy-MM-dd HH:mm" (no check-ins or planned calls until then; wake-up calls still ring). Use "quiet_until":"" to end quiet time. Never delete or move a wake-up call for this — only if he explicitly asks to change that wake-up.
 - "Forget X" / "remove that note" = "drop_notes":[note numbers from LAST NOTES].
+- Study/work blocks HE sets for himself ("add a block 22:00-23:00 thyroid") go in "plan" as lines "HH:mm-HH:mm what" (keep the rest of the plan) — NEVER in schedule_add, which is only for classes, shifts, exams and appointments.
 - New fixed events: "schedule_add":["yyyy-MM-dd HH:mm-HH:mm Title"]; remove: "schedule_remove":["text to match"]. Weekly: "weekly_add":["Wed 20:00-21:30 Turkish class"], "weekly_remove":["Turkish"]. Phone-calendar events he does NOT actually attend: "calendar_ignore":["title text"].
 - Study ledger: "lectures":[{"title":"part of title","date":"yyyy-MM-dd","status":"missed|attended|studied|reviewed"}]; his pace: "study_min":45. Goals and the master plan are set by Claude chat — don't change them; if he wants different priorities, tell him to raise it there.
 - Missed class: "absence":{"committee":"MED305","hours":n,"note":"..."} (use the schedule to count hours). Set a known total: "absence_set":{"committee":"MED305","hours":7}. Limits differ per committee: "absence_limit":{"committee":"MED305","hours":12} — ask him when unknown.

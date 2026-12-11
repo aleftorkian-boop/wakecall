@@ -68,7 +68,12 @@ object Watchdog {
     fun schedule(c: Context) {
         val am = c.getSystemService(AlarmManager::class.java)
         if (!(Prefs.watchOn(c) || Prefs.nightWatchOn(c)) || !hasAccess(c)) { am.cancel(pi(c)); return }
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + TICK_MS, pi(c))
+        val at = System.currentTimeMillis() + TICK_MS
+        // Exact, so Samsung doesn't defer it for half an hour.
+        try {
+            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi(c))
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi(c))
+        } catch (_: SecurityException) { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi(c)) }
     }
 
     /** Foreground minutes per package between start and end. */
@@ -151,18 +156,21 @@ object Watchdog {
     }.timeInMillis
 
     fun tick(c: Context) {
-        try { check(c) } finally { schedule(c) }
+        try {
+            val why = try { check(c) } catch (e: Exception) { "error: ${e.message?.take(60)}" }
+            Prefs.setWatchLog(c, hm.format(Date()) + " " + why)
+        } finally { schedule(c) }
     }
 
-    private fun check(c: Context) {
-        if (!hasAccess(c)) return
+    private fun check(c: Context): String {
+        if (!hasAccess(c)) return "no usage access"
         val now = System.currentTimeMillis()
-        if (now < Prefs.quietUntil(c)) return
-        if (now - Prefs.lastCallEnd(c) < 20 * 60_000L) return          // just talked
-        if (now - Prefs.lastSurprise(c) < 40 * 60_000L) return          // no spam
+        if (now < Prefs.quietUntil(c)) return "quiet time"
+        if (now - Prefs.lastCallEnd(c) < 20 * 60_000L) return "a call ended <20 min ago"
+        if (now - Prefs.lastSurprise(c) < 40 * 60_000L) return "surprise call <40 min ago"
         val today = day.format(Date(now))
-        if (Prefs.surpriseDay(c) == today && Prefs.surpriseCount(c) >= 4) return
-        if (!Offline.online(c)) return
+        if (Prefs.surpriseDay(c) == today && Prefs.surpriseCount(c) >= 4) return "4 surprise calls today"
+        if (!Offline.online(c)) return "offline"
 
         // 1) Night: after lights-out, still on the phone.
         if (Prefs.nightWatchOn(c)) {
@@ -179,32 +187,34 @@ object Watchdog {
                     fire(c, today, TAG + "it's ${hm.format(Date(now))}, past his ${Prefs.lightsOut(c)} lights-out, and he's been on the phone " +
                         "${mins(used)} of the last 20 min (${top(u)}). SURPRISE NIGHT CHECK: under a minute. Name what you saw, " +
                         "get the phone down and him in bed now, confirm tomorrow's wake time. No lecture.")
-                    return
+                    return "FIRED night check"
                 }
             }
         }
 
         // 2) Work/study block: drifting on distracting apps.
-        if (!Prefs.watchOn(c) || !planFresh(c)) return
-        if (Schedule.busyAt(c, now) != null) return                      // class / shift: not his plan time
+        if (!Prefs.watchOn(c)) return "work-block watch off"
+        if (!planFresh(c)) return "no fresh plan for today"
+        Schedule.busyAt(c, now)?.let { return "in a timetable event (${it.title.take(30)})" }
         val m = minuteOfDay(now)
-        val b = todayBlocks(c).firstOrNull { m >= it.first && m < it.second } ?: return
-        if (NOT_WATCHED.containsMatchIn(b.third)) return
-        if (m - b.first < 10) return
+        val b = todayBlocks(c).firstOrNull { m >= it.first && m < it.second } ?: return "no plan block now (${todayBlocks(c).size} blocks today)"
+        if (NOT_WATCHED.containsMatchIn(b.third)) return "block not watched (${b.third.take(30)})"
+        if (m - b.first < 10) return "block started <10 min ago"
         val key = today + " " + b.first
-        if (Prefs.blockFired(c) == key) return
+        if (Prefs.blockFired(c) == key) return "already called for this block"
         val start = atMinute(b.first)
         val u = usage(c, start, now)
         val bad = u.filterKeys { it in APPS.keys }
         val badMs = bad.values.sum()
         val elapsed = now - start
         val limit = maxOf(8 * 60_000L, elapsed / 4)
-        if (badMs < limit) return
+        if (badMs < limit) return "ok: ${mins(badMs)} of ${mins(limit)} min allowed on distracting apps"
         Prefs.setBlockFired(c, key)
         val blockName = "%02d:%02d-%02d:%02d %s".format(b.first / 60, b.first % 60, b.second / 60, b.second % 60, b.third)
         fire(c, today, TAG + "his plan right now is \"$blockName\", but in the ${mins(elapsed)} min since it started he's spent " +
             "${mins(badMs)} min on ${top(bad)}. SURPRISE CHECK: open with what you saw (short, a little sarcastic), ask what he's " +
             "actually doing, get him back on the block NOW and get the exact time he'll finish it. Under 2 minutes, then end.")
+        return "FIRED study check"
     }
 
     private fun fire(c: Context, today: String, reason: String) {
@@ -239,6 +249,7 @@ object Watchdog {
                     if (bm.isEmpty()) "clean" else "${mins(bm.values.sum())} min on ${top(bm)}")
             }
         }
+        sb.append("\nWatchdog last check: ${Prefs.watchLog(c).ifBlank { "never ran" }}")
         sb.append("\nSurprise calls today: ${if (Prefs.surpriseDay(c) == day.format(Date(now))) Prefs.surpriseCount(c) else 0}")
         return sb.toString()
     }
