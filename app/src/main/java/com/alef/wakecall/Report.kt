@@ -69,8 +69,17 @@ object Report {
         sb.append("\nMANAGER REVIEW STATUS: ${Prefs.lastReview(c)}\n")
         sb.append("PRESSURE: ${Brain.pressureText(c)}\n")
         sb.append("DAY PLAN STATUS: ${Prefs.planStatus(c)}\n")
+        sb.append("\nPHONE TODAY\n").append(Watchdog.todayText(c)).append("\n")
         Prefs.weekReport(c).takeIf { it.isNotBlank() }?.let { sb.append("\nWEEKLY REPORT (${it.lines().first()})\n${it.lines().drop(1).joinToString("\n")}\n") }
         sb.append("\nNOTES FROM CALLS\n").append(Prefs.notes(c).ifBlank { "(none)" }).append("\n")
+
+        val chat = Prefs.mgrChat(c)
+        sb.append("\nMANAGER CHAT (RECENT)\n")
+        if (chat.length() == 0) sb.append("(none)\n")
+        for (i in maxOf(0, chat.length() - 10) until chat.length()) {
+            val o = chat.getJSONObject(i)
+            sb.append(if (o.optString("r") == "user") "Alef: " else "Manager: ").append(o.optString("t").replace("\n", " ").take(300)).append("\n")
+        }
 
         val callLog = Prefs.callLog(c)
         val recent = (0 until callLog.length()).map { callLog.getJSONObject(it) }.filter { it.optLong("t") > since }.takeLast(maxCalls)

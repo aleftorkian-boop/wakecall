@@ -80,6 +80,7 @@ class MainActivity : Activity() {
         // Widget "Call" button
         if (intent?.getStringExtra("action") == "call") { intent.removeExtra("action"); callNow() }
         Widgets.refresh(this)
+        Watchdog.schedule(this)
         NotionSync.syncAsync(this)
         val app = applicationContext
         // A review that failed before this version existed: queue the latest call for a retry.
@@ -578,6 +579,26 @@ class MainActivity : Activity() {
             },
             switchRow("Interrupt by talking", "Tapping the call screen always works", Prefs.voiceInterrupt(this)) { on ->
                 Prefs.setVoiceInterrupt(this, on)
+            }
+        )
+
+        cardOf(
+            section("Watchdog — surprise calls"),
+            if (!Watchdog.hasAccess(this)) row("Usage access", "Allow — needed") {
+                tryStart(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            } else row("Usage access", "On") {},
+            switchRow("During work blocks", "Calls if you drift to Instagram, YouTube… in a study block", Prefs.watchOn(this)) { on ->
+                Prefs.setWatchOn(this, on); reschedule() },
+            switchRow("After lights-out", "Calls once a night if you're still on the phone", Prefs.nightWatchOn(this)) { on ->
+                Prefs.setNightWatchOn(this, on); reschedule() },
+            row("Lights-out", Prefs.lightsOut(this)) { pickTime(Prefs.lightsOut(this)) { Prefs.setLightsOut(this, it); reschedule() } },
+            row("Today", Watchdog.todayText(this).lines().first().removePrefix("Screen today: ").take(34)) {
+                AlertDialog.Builder(this).setTitle("Phone today").setMessage(Watchdog.todayText(this))
+                    .setPositiveButton("Close", null).show()
+            },
+            row("Side-key assistant", "Set Athena") {
+                Toast.makeText(this, "Pick Athena as Digital assistant app, then set Side key → Press and hold → Digital assistant.", Toast.LENGTH_LONG).show()
+                tryStart(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
             }
         )
 

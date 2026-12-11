@@ -108,6 +108,8 @@ STUDY: ${Study.summary(c)}
 NEXT STUDY ITEMS:
 ${Study.nextText(c, 6)}
 PRESSURE: ${Brain.pressureText(c)}
+PHONE TODAY (from the phone's usage stats):
+${Watchdog.todayText(c)}
 LAST WEEK REPORT: ${Prefs.weekReport(c).lines().drop(1).joinToString(" ").take(500).ifBlank { "(none yet)" }}
 LAST NOTES:
 ${recentNotes(c)}

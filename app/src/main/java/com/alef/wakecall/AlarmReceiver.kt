@@ -8,6 +8,11 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         var mode = i.getStringExtra("mode") ?: Scheduler.MODE_CHECK
         val test = i.getBooleanExtra("test", false)
+        if (mode == Watchdog.MODE) {
+            val pending = goAsync()
+            Thread { try { Watchdog.tick(c.applicationContext) } finally { pending.finish() } }.start()
+            return
+        }
         if (mode == Scheduler.MODE_REPORT) {
             Scheduler.scheduleRoutines(c)
             val pending = goAsync()

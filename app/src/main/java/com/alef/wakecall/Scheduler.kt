@@ -59,6 +59,7 @@ object Scheduler {
         scheduleNextCheck(c)
         schedulePlanned(c)
         scheduleRoutines(c)
+        Watchdog.schedule(c)
     }
 
     /** Secretary routine: daily evening review + Sunday week planning. */

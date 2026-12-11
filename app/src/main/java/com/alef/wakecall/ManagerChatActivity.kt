@@ -119,7 +119,7 @@ class ManagerChatActivity : Activity() {
         list.findViewWithTag<View>("empty")?.let { list.removeView(it) }
         val me = role == "user"
         val tv = TextView(this).apply {
-            this.text = text
+            this.text = pretty(text)
             textSize = 15.5f
             setTextColor(if (me) Color.WHITE else fg)
             setLineSpacing(0f, 1.15f)
@@ -135,6 +135,30 @@ class ManagerChatActivity : Activity() {
         list.addView(tv, lp)
         return tv
     }
+
+    /** **bold** → real bold, so markdown never shows as asterisks. */
+    private fun pretty(t: String): CharSequence {
+        val sb = android.text.SpannableStringBuilder()
+        var i = 0
+        val re = Regex("""\*\*(.+?)\*\*""")
+        for (m in re.findAll(t)) {
+            sb.append(t.substring(i, m.range.first))
+            val s0 = sb.length
+            sb.append(m.groupValues[1])
+            sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), s0, sb.length, 0)
+            i = m.range.last + 1
+        }
+        sb.append(t.substring(i))
+        return sb
+    }
+
+    /** Everything an update can touch, to tell whether it really changed anything. */
+    private fun snapshot(c: android.content.Context): String = listOf(
+        Prefs.tasks(c), Prefs.plan(c), Prefs.plannedCalls(c).toString(), Prefs.respList(c).toString(),
+        Prefs.scheduleText(c), Prefs.weeklyText(c), Prefs.goals(c).toString(), Prefs.masterPlan(c),
+        Prefs.absences(c).toString(), Prefs.notes(c), Prefs.ledger(c), Prefs.quietUntil(c).toString(),
+        Report.settingsSummary(c), Prefs.calIgnore(c).toString()
+    ).joinToString("\u0001")
 
     private fun note(text: String) {
         list.addView(TextView(this).apply {
@@ -184,8 +208,8 @@ class ManagerChatActivity : Activity() {
         val reply = if (stopAt >= 0) reply.substring(0, stopAt).trim() else reply
         val at = reply.indexOf(Report.MARK)
         val shown = (if (at >= 0) reply.substring(0, at) else reply).trim().removeSuffix("```").trim()
-        view.text = shown.ifBlank { "Done." }
-        save("assistant", view.text.toString())
+        view.text = pretty(shown.ifBlank { "Done." })
+        save("assistant", shown.ifBlank { "Done." })
         if (at >= 0) {
             val parsed = Report.parse(reply)
             if (parsed != null) {
@@ -205,7 +229,14 @@ class ManagerChatActivity : Activity() {
     }
 
     private fun applyNow(p: Report.Parsed) {
+        val before = snapshot(this)
         Report.apply(this, p)
+        if (snapshot(this) == before) {
+            // e.g. "dropped the 14:50 call" when no such call existed.
+            note("⚠ That update matched nothing — nothing actually changed.")
+            save("assistant", "[My last update changed nothing (e.g. the call or item I named didn't exist). I must not claim it.]")
+            scrollDown(); return
+        }
         NotionSync.syncAsync(this)
         note("✓ Updated — " + p.summary.replace("\n", " · "))
         scrollDown()

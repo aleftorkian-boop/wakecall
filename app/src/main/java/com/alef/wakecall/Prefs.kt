@@ -250,4 +250,21 @@ object Prefs {
     fun quietUntil(c: Context) = p(c).getLong("quietUntil", 0L)
     fun setQuietUntil(c: Context, t: Long) = p(c).edit().putLong("quietUntil", t).apply()
     fun clearNotes(c: Context) = p(c).edit().putString("notes", "").apply()
+
+    // ---- watchdog (surprise calls) ----
+    fun watchOn(c: Context) = p(c).getBoolean("watchOn", true)
+    fun setWatchOn(c: Context, v: Boolean) = p(c).edit().putBoolean("watchOn", v).apply()
+    fun nightWatchOn(c: Context) = p(c).getBoolean("nightWatchOn", true)
+    fun setNightWatchOn(c: Context, v: Boolean) = p(c).edit().putBoolean("nightWatchOn", v).apply()
+    fun lightsOut(c: Context) = p(c).getString("lightsOut", "23:30") ?: "23:30"
+    fun setLightsOut(c: Context, v: String) = p(c).edit().putString("lightsOut", v).apply()
+    fun lastSurprise(c: Context) = p(c).getLong("lastSurprise", 0L)
+    fun setLastSurprise(c: Context) = p(c).edit().putLong("lastSurprise", System.currentTimeMillis()).apply()
+    fun surpriseDay(c: Context) = p(c).getString("surpriseDay", "") ?: ""
+    fun surpriseCount(c: Context) = p(c).getInt("surpriseCount", 0)
+    fun setSurpriseCount(c: Context, day: String, n: Int) = p(c).edit().putString("surpriseDay", day).putInt("surpriseCount", n).apply()
+    fun blockFired(c: Context) = p(c).getString("blockFired", "") ?: ""
+    fun setBlockFired(c: Context, v: String) = p(c).edit().putString("blockFired", v).apply()
+    fun nightFired(c: Context) = p(c).getString("nightFired", "") ?: ""
+    fun setNightFired(c: Context, v: String) = p(c).edit().putString("nightFired", v).apply()
 }

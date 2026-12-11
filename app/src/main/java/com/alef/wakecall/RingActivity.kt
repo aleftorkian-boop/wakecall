@@ -99,6 +99,8 @@ class RingActivity : Activity() {
         root.addView(TextView(this).apply {
             text = when {
                 mode == Scheduler.MODE_WAKE -> "Wake-up call"
+                mode == Scheduler.MODE_PLANNED && Prefs.currentReason(this@RingActivity).startsWith(Watchdog.TAG) ->
+                    "I noticed something…"
                 mode == Scheduler.MODE_PLANNED && Prefs.currentReason(this@RingActivity).isNotBlank() ->
                     Prefs.currentReason(this@RingActivity)
                 else -> "Incoming call"
