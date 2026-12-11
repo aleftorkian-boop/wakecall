@@ -113,21 +113,34 @@ object Watchdog {
             .entries.sortedByDescending { it.value }.take(3)
             .joinToString(", ") { "${APPS[it.key] ?: it.key.substringAfterLast('.')} ${mins(it.value)}m" }
 
-    /** Today's plan blocks as (startMin, endMin, text), only if the plan is today's. */
+    /** Is the stored plan about today? (made by today's planner, or written in the last 20 h by the nightly/chat planner) */
+    fun planFresh(c: Context): Boolean =
+        Prefs.dayPlanned(c) == day.format(Date()) || System.currentTimeMillis() - Prefs.planSetAt(c) < 20 * 3_600_000L
+
+    /** Today's plan blocks as (startMin, endMin, text). Works with one block per line or "a · b · c" lists,
+     *  and skips parts headed by another weekday ("Sat 12: …"). */
     fun todayBlocks(c: Context): List<Triple<Int, Int, String>> {
-        val re = Regex("""^\s*(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})\s+(.+)$""")
-        val lines = Prefs.plan(c).lines()
-        // Only the part under "Today" (or everything if there's no header).
-        val startIdx = lines.indexOfFirst { it.trim().startsWith("Today", true) }.let { if (it < 0) 0 else it + 1 }
+        val re = Regex("""(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})\s+([^·\n]+)""")
+        val days = listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+        val todayAbbr = days[Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1]
+        val writtenToday = day.format(Date(Prefs.planSetAt(c))) == day.format(Date())
         val out = mutableListOf<Triple<Int, Int, String>>()
-        for (l in lines.drop(startIdx)) {
-            if (out.isNotEmpty() && l.isNotBlank() && re.find(l) == null && !l.startsWith(" ")) {
-                if (Regex("^(Tomorrow|Mon|Tue|Wed|Thu|Fri|Sat|Sun)", RegexOption.IGNORE_CASE).containsMatchIn(l.trim())) break
+        var active = true
+        for (seg in Prefs.plan(c).split("\n", " · ", "·")) {
+            val t = seg.trim().lowercase()
+            val head = days.firstOrNull { t.startsWith(it) }
+            when {
+                head != null -> active = head == todayAbbr
+                t.startsWith("tomorrow") -> active = !writtenToday
+                t.startsWith("today") || t.startsWith("tonight") -> active = writtenToday
             }
-            val g = re.find(l)?.groupValues ?: continue
-            out.add(Triple(g[1].toInt() * 60 + g[2].toInt(), g[3].toInt() * 60 + g[4].toInt(), g[5].trim()))
+            if (!active) continue
+            re.findAll(seg).forEach { m ->
+                val g = m.groupValues
+                out.add(Triple(g[1].toInt() * 60 + g[2].toInt(), g[3].toInt() * 60 + g[4].toInt(), g[5].trim()))
+            }
         }
-        return out
+        return out.filter { it.second > it.first }
     }
 
     private fun minuteOfDay(t: Long) = Calendar.getInstance().apply { timeInMillis = t }.let {
@@ -172,7 +185,7 @@ object Watchdog {
         }
 
         // 2) Work/study block: drifting on distracting apps.
-        if (!Prefs.watchOn(c) || Prefs.dayPlanned(c) != today) return
+        if (!Prefs.watchOn(c) || !planFresh(c)) return
         if (Schedule.busyAt(c, now) != null) return                      // class / shift: not his plan time
         val m = minuteOfDay(now)
         val b = todayBlocks(c).firstOrNull { m >= it.first && m < it.second } ?: return
@@ -214,7 +227,7 @@ object Watchdog {
         val sb = StringBuilder()
         sb.append("Screen today: ${mins(u.values.sum())} min · distracting apps: ${mins(bad.values.sum())} min")
         if (bad.isNotEmpty()) sb.append(" (${top(bad)})")
-        val blocks = if (Prefs.dayPlanned(c) == day.format(Date(now))) todayBlocks(c) else emptyList()
+        val blocks = if (planFresh(c)) todayBlocks(c) else emptyList()
         val nowMin = minuteOfDay(now)
         val watched = blocks.filter { !NOT_WATCHED.containsMatchIn(it.third) && it.first < nowMin }
         if (watched.isNotEmpty()) {

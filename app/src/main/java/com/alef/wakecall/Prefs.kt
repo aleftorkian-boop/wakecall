@@ -63,7 +63,10 @@ object Prefs {
         p(c).edit().putString("changes", trimmed.toString()).apply()
     }
     fun plan(c: Context) = p(c).getString("plan", "") ?: ""
-    fun setPlan(c: Context, v: String) { p(c).edit().putString("plan", v.trim().take(1200)).apply(); Widgets.refresh(c) }
+    fun setPlan(c: Context, v: String) {
+        p(c).edit().putString("plan", v.trim().take(1500)).putLong("planSetAt", System.currentTimeMillis()).apply(); Widgets.refresh(c)
+    }
+    fun planSetAt(c: Context) = p(c).getLong("planSetAt", 0L)
     fun plannedEnabled(c: Context) = p(c).getBoolean("plannedEnabled", true)
     fun setPlannedEnabled(c: Context, v: Boolean) = p(c).edit().putBoolean("plannedEnabled", v).apply()
     fun plannedCalls(c: Context): List<Pair<Long, String>> = try {

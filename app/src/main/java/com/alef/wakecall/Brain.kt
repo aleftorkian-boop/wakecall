@@ -10,6 +10,25 @@ import java.util.Locale
 
 /** The manager's proactive jobs: plan the day, adjust pressure, weekly report. */
 object Brain {
+    /** Escape raw line breaks/tabs inside JSON strings and drop trailing commas — the usual reasons a model's JSON won't parse. */
+    fun lenient(raw: String): String {
+        val sb = StringBuilder(); var inStr = false; var esc = false
+        for (ch in raw) {
+            if (inStr) {
+                when {
+                    esc -> { sb.append(ch); esc = false }
+                    ch == '\\' -> { sb.append(ch); esc = true }
+                    ch == '"' -> { sb.append(ch); inStr = false }
+                    ch == '\n' -> sb.append("\\n")
+                    ch == '\r' -> {}
+                    ch == '\t' -> sb.append(' ')
+                    else -> sb.append(ch)
+                }
+            } else { if (ch == '"') inStr = true; sb.append(ch) }
+        }
+        return sb.toString().replace(Regex(",\\s*([}\\]])"), "$1")
+    }
+
     private val day = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     private val full = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
 
@@ -39,11 +58,19 @@ Rules:
 - He focuses when not crushed and not lost in time: few clear blocks with exact times, never a wall of tasks.
 - calls: today's check-in calls (only inside allowed hours, never in class): one shortly after each important block should have started ("started the reel?"), plus one evening call to set tomorrow. Number of calls by PRESSURE: easy → 1-2, normal → 2-3, TIGHT → 4-5.
 - Don't repeat calls already in PLANNED CALLS that start with "You asked:" or "Auto:".
-- Write in English. JSON only.
+- Write in English. JSON only. Never put a line break inside a string value — use \\n.
 """.trim()
         val user = Manager.packet(c, Scheduler.MODE_PLANNED) + "\nPRESSURE: " + pressureText(c)
         val stamp = SimpleDateFormat("EEE HH:mm", Locale.US).format(Date())
-        fun parse(r: String) = try { JSONObject(r.substring(r.indexOf('{'), r.lastIndexOf('}') + 1)) } catch (_: Exception) { null }
+        var lastErr = ""
+        fun parse(r: String): JSONObject? {
+            val i = r.indexOf('{'); val j = r.lastIndexOf('}')
+            if (i < 0 || j <= i) { lastErr = "no JSON in reply (${r.take(60)})"; return null }
+            val raw = r.substring(i, j + 1)
+            return try { JSONObject(raw) } catch (_: Exception) {
+                try { JSONObject(lenient(raw)) } catch (e: Exception) { lastErr = e.message?.take(80) ?: "bad JSON"; null }
+            }
+        }
         var r = Claude.chat(c, system, listOf("user" to user), 3000)
         if (r.startsWith("[ERROR]")) { Prefs.setPlanStatus(c, "failed $stamp: ${r.take(100)}"); return }
         var json = parse(r)
@@ -52,7 +79,7 @@ Rules:
                 "user" to "That wasn't complete valid JSON. Reply again with ONLY the JSON, shorter (max 8 blocks, 8 tasks)."), 3000)
             json = if (r.startsWith("[ERROR]")) null else parse(r)
         }
-        if (json == null) { Prefs.setPlanStatus(c, "failed $stamp: unreadable reply"); return }
+        if (json == null) { Prefs.setPlanStatus(c, "failed $stamp: $lastErr"); return }
 
         val blocks = json.optJSONArray("blocks")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } } ?: emptyList()
         val rest = json.optString("plan")
