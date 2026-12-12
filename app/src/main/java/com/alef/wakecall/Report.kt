@@ -71,6 +71,7 @@ object Report {
         sb.append("DAY PLAN STATUS: ${Prefs.planStatus(c)}\n")
         sb.append("\nPHONE TODAY\n").append(Watchdog.todayText(c)).append("\n")
         Prefs.weekReport(c).takeIf { it.isNotBlank() }?.let { sb.append("\nWEEKLY REPORT (${it.lines().first()})\n${it.lines().drop(1).joinToString("\n")}\n") }
+        sb.append("\nPROFILE (what Athena knows about him)\n").append(Prefs.profile(c).ifBlank { "(not written yet)" }).append("\n")
         sb.append("\nNOTES FROM CALLS\n").append(Prefs.notes(c).ifBlank { "(none)" }).append("\n")
 
         val chat = Prefs.mgrChat(c)

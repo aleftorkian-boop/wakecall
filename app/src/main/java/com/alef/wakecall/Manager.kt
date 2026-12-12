@@ -72,7 +72,7 @@ object Manager {
 
     private fun recentNotes(c: Context): String {
         val all = Prefs.notes(c).lines().filter { it.isNotBlank() }
-        val start = maxOf(0, all.size - 6)
+        val start = maxOf(0, all.size - 10)
         return (start until all.size).joinToString("\n") { "${it + 1}. ${all[it]}" }.ifBlank { "(none)" }
     }
 
@@ -110,6 +110,7 @@ ${Study.nextText(c, 6)}
 PRESSURE: ${Brain.pressureText(c)}
 PHONE TODAY (from the phone's usage stats):
 ${Watchdog.todayText(c)}
+WHO HE IS (long-term profile, rewritten weekly): ${Prefs.profile(c).ifBlank { "(not written yet)" }}
 LAST WEEK REPORT: ${Prefs.weekReport(c).lines().drop(1).joinToString(" ").take(500).ifBlank { "(none yet)" }}
 LAST NOTES:
 ${recentNotes(c)}
@@ -180,6 +181,11 @@ Now: ${now()}. Call type: ${modeName(c, mode)}.
 Brief from your manager (Claude) — follow it:
 $brief
 
+Who he is (long-term profile from your manager — use it to read him and pick your approach; never quote it, never tell him you have it):
+${Prefs.profile(c).ifBlank { "(not written yet — learn him)" }}
+
+How he came across on the last call: ${lastMood(c)}. Open accordingly: if he was tired, low or stressed, start lighter and ask how he's doing before pushing; if he was avoiding, be direct; if focused, keep it short and don't break his flow.
+
 His time (from his timetable + calendar; use it to answer "when am I free?" exactly):
 ${Schedule.context(c).lines().take(5).joinToString("\n")}
 
@@ -220,6 +226,13 @@ Rules:
 - If he asks to change anything (move/cancel/add calls, "no calls tonight", tasks, plan, forget a note), call update_plan and tell him what it actually did. Never claim something was changed or "told to the manager" unless update_plan returned it.
 - A wake-up follow-up call ("still up?") only needs a quick proof he's up and moving, then end.
 """.trim()
+
+    /** Mood tag from the newest note that has one, with its time. */
+    fun lastMood(c: Context): String {
+        val n = Prefs.notes(c).lines().lastOrNull { it.contains("[mood:") } ?: return "unknown"
+        val mood = n.substringAfter("[mood:").substringBefore("]").trim()
+        return "$mood (${n.take(16)})"
+    }
 
     fun personaText(c: Context) = if (Prefs.persona(c) == 1) """
 - Personality: Athena, goddess of wisdom and strategy, acting as his mentor. Treat his day as a campaign: objectives, moves, timing, risks. Ask for his strategy, not just his plan ("what's the move?", "what's the risk if you wait?").
@@ -301,8 +314,11 @@ IMPORTANT: a change only happens if you output the block. Never say "done", "add
     fun answer(c: Context, question: String, transcript: String): String {
         val system = "You are Claude, Alef's behind-the-scenes manager. The voice agent on his call needs your answer. " +
             "Answer accurately in at most 2 short spoken sentences, no markdown, no filler.\n\n" + packet(c, Scheduler.MODE_CALL)
-        val r = Claude.chat(c, system, listOf("user" to "Call so far:\n${transcript.takeLast(3000)}\n\nQuestion: $question"), 300)
-        return if (r.startsWith("[ERROR]")) "I couldn't reach the manager right now." else r
+        val msgs = listOf("user" to "Call so far:\n${transcript.takeLast(3000)}\n\nQuestion: $question")
+        // Rare and important: use the stronger model; fall back to Haiku if it fails.
+        var r = Claude.chat(c, system, msgs, 300, Claude.SMART)
+        if (r.startsWith("[ERROR]")) r = Claude.chat(c, system, msgs, 300)
+        return if (r.startsWith("[ERROR]")) "I couldn't reach the manager right now." else r.substringBefore(Claude.STOP_TAG).trim()
     }
 
     // ---------- after the call ----------
@@ -336,6 +352,7 @@ IMPORTANT: a change only happens if you output the block. Never say "done", "add
 You are Claude, Alef's behind-the-scenes accountability manager. Review the finished call (his words come from speech recognition and may be garbled) and update his system.
 Return ONLY compact JSON:
 {"note":"one line, start with the date as YYYY-MM-DD HH:mm (use the real current year from 'Now'): what he reported/committed",
+ "mood":"ONE word for how he came across on this call: focused|motivated|calm|tired|stressed|low|irritated|avoiding|rushed|playful (judge from what he said and how; if unclear, 'neutral')",
  "drop_notes":[note numbers he asked to forget or that are now wrong],
  "quiet_until":"yyyy-MM-dd HH:mm if he asked not to be called until then, else omit",
  "asked_calls":[ONLY if he explicitly asked to cancel/move his own calls: the full new list {"at":"yyyy-MM-dd HH:mm","why":"..."}],
@@ -396,7 +413,10 @@ Rules:
         NotionSync.syncAsync(c)
 
         json.optJSONArray("drop_notes")?.let { a -> Prefs.dropNotes(c, (0 until a.length()).map { a.optInt(it) }) }
-        json.optString("note").takeIf { it.isNotBlank() }?.let { Prefs.addNote(c, it) }
+        val mood = json.optString("mood").trim().lowercase(Locale.US).take(20)
+        json.optString("note").takeIf { it.isNotBlank() }?.let {
+            Prefs.addNote(c, if (mood.isNotBlank() && mood != "neutral") "$it [mood: $mood]" else it)
+        }
         json.optString("quiet_until").takeIf { it.isNotBlank() }?.let { Report.setQuiet(c, it) }
         json.optJSONArray("asked_calls")?.let { a ->
             val p = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
@@ -461,6 +481,8 @@ Rules:
         }
         // A real secretary plans the day once it starts (wake-up call, or the first call of the day).
         Brain.planDayIfNeeded(c, force = mode == Scheduler.MODE_WAKE)
+        // First profile as soon as there's something to go on; after that the weekly report refreshes it.
+        Brain.updateProfileIfDue(c)
         NotionSync.syncAsync(c)
     }
 
