@@ -171,9 +171,11 @@ Rules: only what the data shows — no guesses, no diagnoses, no labels for his 
             "\n\nNOTES (oldest first):\n" + Prefs.notes(c).takeLast(6000) +
             "\n\nGOALS:\n" + Study.goalsText(c) +
             "\n\nTHIS WEEK'S CALLS:\n" + calls.takeLast(10000)
-        var r = Claude.chat(c, system, listOf("user" to user), 500, Claude.SMART)
-        if (r.startsWith("[ERROR]")) r = Claude.chat(c, system, listOf("user" to user.takeLast(8000)), 500)
-        val text = r.substringBefore(Claude.STOP_TAG).trim()
+        var r = Claude.chat(c, system, listOf("user" to user), 1000, Claude.SMART)
+        if (r.startsWith("[ERROR]")) r = Claude.chat(c, system, listOf("user" to user.takeLast(8000)), 1000)
+        var text = r.substringBefore(Claude.STOP_TAG).trim()
+        // Cut off mid-line? Keep only the complete lines.
+        if (r.contains(Claude.STOP_TAG) && text.contains("\n")) text = text.substringBeforeLast("\n").trim()
         if (r.startsWith("[ERROR]") || text.length < 40) return
         Prefs.setProfile(c, text)
     }
