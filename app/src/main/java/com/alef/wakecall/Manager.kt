@@ -318,7 +318,8 @@ IMPORTANT: a change only happens if you output the block. Never say "done", "add
         // Rare and important: use the stronger model; fall back to Haiku if it fails.
         var r = Claude.chat(c, system, msgs, 300, Claude.SMART)
         if (r.startsWith("[ERROR]")) r = Claude.chat(c, system, msgs, 300)
-        return if (r.startsWith("[ERROR]")) "I couldn't reach the manager right now." else r.substringBefore(Claude.STOP_TAG).trim()
+        val text = r.substringBefore(Claude.STOP_TAG).trim()
+        return if (r.startsWith("[ERROR]") || text.isBlank()) "I couldn't reach the manager right now." else text
     }
 
     // ---------- after the call ----------

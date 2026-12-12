@@ -173,7 +173,8 @@ Rules: only what the data shows — no guesses, no diagnoses, no labels for his 
             "\n\nTHIS WEEK'S CALLS:\n" + calls.takeLast(10000)
         var r = Claude.chat(c, system, listOf("user" to user), 500, Claude.SMART)
         if (r.startsWith("[ERROR]")) r = Claude.chat(c, system, listOf("user" to user.takeLast(8000)), 500)
-        if (r.startsWith("[ERROR]") || r.isBlank()) return
-        Prefs.setProfile(c, r.substringBefore(Claude.STOP_TAG).trim())
+        val text = r.substringBefore(Claude.STOP_TAG).trim()
+        if (r.startsWith("[ERROR]") || text.length < 40) return
+        Prefs.setProfile(c, text)
     }
 }
