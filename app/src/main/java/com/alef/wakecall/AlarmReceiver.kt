@@ -23,10 +23,15 @@ class AlarmReceiver : BroadcastReceiver() {
         if (!test && (mode == Scheduler.MODE_REVIEW || mode == Scheduler.MODE_WEEK)) {
             Scheduler.scheduleRoutines(c)
             if (System.currentTimeMillis() < Prefs.quietUntil(c)) return
-            // Just talked (e.g. a planned evening call a minute ago)? The evening review is covered.
-            if (mode == Scheduler.MODE_REVIEW && System.currentTimeMillis() - Prefs.lastCallEnd(c) < 20 * 60_000L) return
+            val nowMs = System.currentTimeMillis()
+            // Sunday: the week-planning call also does the evening review — one call, not two.
+            val sunday = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SUNDAY
+            if (mode == Scheduler.MODE_REVIEW && sunday && Prefs.weekPlanOn(c)) return
+            // Just talked in the last 45 min, or a planned call rings within 30 min? That call covers it.
+            if (nowMs - Prefs.lastCallEnd(c) < 45 * 60_000L) return
+            if (Prefs.plannedCalls(c).any { it.first in nowMs..(nowMs + 30 * 60_000L) }) return
             val reason = if (mode == Scheduler.MODE_WEEK)
-                "Week planning: go through next week with him — classes, exams, shifts, tasks — and set the plan"
+                "Evening review + week planning: what got done today, then next week — classes, exams, shifts, tasks — and set the plan + tomorrow's alarm time"
                 else "Evening review: what got done today, what moves, and tomorrow's plan + alarm time"
             // In class/busy right now? Ring when it ends.
             Schedule.busyAt(c, System.currentTimeMillis())?.let { b ->

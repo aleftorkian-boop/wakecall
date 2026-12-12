@@ -153,6 +153,10 @@ object Report {
         if (st.has("lang")) out.add("Language: ${st.optString("lang")}")
         if (st.has("tone")) out.add("Tone: ${st.optString("tone")}")
         if (st.has("interrupt")) out.add("Interrupt by talking: " + if (st.optBoolean("interrupt")) "on" else "off")
+        if (st.has("review_on")) out.add("Evening review: " + if (st.optBoolean("review_on")) "on" else "off")
+        if (st.has("review_time")) out.add("Evening review time: ${st.optString("review_time")}")
+        if (st.has("week_plan_on")) out.add("Sunday week planning: " + if (st.optBoolean("week_plan_on")) "on" else "off")
+        if (st.has("week_plan_time")) out.add("Week planning time (Sun): ${st.optString("week_plan_time")}")
         return out
     }
 
@@ -187,6 +191,10 @@ object Report {
         time.find(st.optString("lights_out"))?.let { m -> Prefs.setLightsOut(c, "%02d:%02d".format(m.groupValues[1].toInt(), m.groupValues[2].toInt())) }
         if (st.has("watch_on")) Prefs.setWatchOn(c, st.optBoolean("watch_on"))
         if (st.has("night_watch_on")) Prefs.setNightWatchOn(c, st.optBoolean("night_watch_on"))
+        if (st.has("review_on")) Prefs.setReviewOn(c, st.optBoolean("review_on"))
+        time.find(st.optString("review_time"))?.let { m -> Prefs.setReviewTime(c, "%02d:%02d".format(m.groupValues[1].toInt().coerceIn(0, 23), m.groupValues[2].toInt().coerceIn(0, 59))) }
+        if (st.has("week_plan_on")) Prefs.setWeekPlanOn(c, st.optBoolean("week_plan_on"))
+        time.find(st.optString("week_plan_time"))?.let { m -> Prefs.setWeekPlanTime(c, "%02d:%02d".format(m.groupValues[1].toInt().coerceIn(0, 23), m.groupValues[2].toInt().coerceIn(0, 59))) }
         Scheduler.rescheduleAll(c)
     }
 
@@ -196,7 +204,9 @@ object Report {
         "planned calls ${if (Prefs.plannedEnabled(c)) "on" else "off"}; " +
         "random check-ins ${if (Prefs.checkEnabled(c)) "on (${Prefs.checksPerDay(c)}/day)" else "off"}; " +
         "allowed hours ${Prefs.checkStart(c)}-${Prefs.checkEnd(c)}; voice ${Prefs.geminiVoice(c)}; " +
-        "language ${Prefs.lang(c)}; tone ${TONES[Prefs.tone(c)]}; interrupt by talking ${if (Prefs.voiceInterrupt(c)) "on" else "off"}" +
+        "language ${Prefs.lang(c)}; tone ${TONES[Prefs.tone(c)]}; interrupt by talking ${if (Prefs.voiceInterrupt(c)) "on" else "off"}; " +
+        "ROUTINE CALLS (settings, not in PLANNED CALLS): evening review ${if (Prefs.reviewOn(c)) "daily " + Prefs.reviewTime(c) + " (skipped on Sundays — the week planning call covers it)" else "off"}, " +
+        "week planning ${if (Prefs.weekPlanOn(c)) "Sun " + Prefs.weekPlanTime(c) else "off"}; routines don't ring if a call happened in the last 45 min or one is due within 30 min" +
         (if (Prefs.quietUntil(c) > System.currentTimeMillis())
             "; QUIET (no check-ins/planned calls) until " + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(Prefs.quietUntil(c))) else "")
 
