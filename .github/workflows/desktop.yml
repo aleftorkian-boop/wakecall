@@ -1,0 +1,28 @@
+name: Build Athena Desk (Windows)
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Build exe
+        working-directory: desktop
+        run: |
+          go test ./...
+          V=$(grep -oP 'Version = "\K[^"]+' main.go)
+          echo "VERSION=$V" >> $GITHUB_ENV
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui" -o "../AthenaDesk-v$V.exe" .
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desk-${{ github.run_number }}
+          name: Athena Desk v${{ env.VERSION }} (build ${{ github.run_number }})
+          files: AthenaDesk-v${{ env.VERSION }}.exe

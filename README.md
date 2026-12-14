@@ -25,3 +25,8 @@ Paste it into the app. This is billed separately from your Claude app subscripti
   makes it call back (5 min / 3 min). Hold the hang-up button to end the call.
 - Speech recognition needs the Google app on your phone.
 - Xiaomi / Samsung / Huawei battery savers can block alarms: also set WakeCall to "No restrictions" in battery settings.
+
+## Athena Desk (Windows)
+`desktop/` — a single .exe for the PC: chat with Athena (Gemini free or Claude Haiku) plus the phone's plan, logs and week report.
+It talks to the phone only through the Notion WakeCall page: it reads the live-state box and writes WAKECALL-UPDATE blocks into the inbox
+(after you confirm each change). Settings live in `%APPDATA%\AthenaDesk`. Built by `.github/workflows/desktop.yml`.

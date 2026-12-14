@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Athena Desk</title>
+<style>
+  :root {
+    --bg: #101018; --panel: #171722; --card: #1D1D2A; --line: #2A2A3A; --fg: #ECEBF5; --dim: #9A98B0;
+    --faint: #6E6C85; --accent: #B9B2F5; --accent2: #7C6FF0; --green: #43C08A; --amber: #F0B44C; --red: #EF6B6B;
+    --r: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: #2C2C3E; border-radius: 10px; border: 2px solid var(--bg); }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .brand { font-weight: 700; letter-spacing: .22em; font-size: 15px; color: var(--accent); }
+  .brand small { letter-spacing: .05em; color: var(--faint); font-weight: 400; margin-left: 6px; }
+  .chip { padding: 4px 10px; border-radius: 99px; background: var(--card); color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 380px; }
+  .chip.ok { color: var(--green); } .chip.warn { color: var(--amber); } .chip.bad { color: var(--red); }
+  .spacer { flex: 1; }
+  .icon-btn { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; }
+  .icon-btn:hover { border-color: var(--accent2); }
+
+  main { flex: 1; display: grid; grid-template-columns: 1fr 420px; min-height: 0; }
+  .left { display: flex; flex-direction: column; min-height: 0; }
+  nav { display: flex; gap: 4px; padding: 12px 20px 0; }
+  nav button { background: none; border: none; padding: 8px 14px; border-radius: 10px 10px 0 0; color: var(--dim); font-weight: 600; }
+  nav button.on { color: var(--fg); background: var(--card); }
+  .view { flex: 1; overflow: auto; padding: 16px 20px 28px; border-top: 1px solid var(--line); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; align-items: start; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .tile { background: var(--card); border-radius: var(--r); padding: 12px 14px; border: 1px solid var(--line); }
+  .tile .k { font-size: 11px; letter-spacing: .1em; color: var(--faint); text-transform: uppercase; font-weight: 600; }
+  .tile .v { font-size: 20px; font-weight: 700; margin-top: 2px; }
+  .tile .s { color: var(--dim); font-size: 12px; margin-top: 2px; }
+  .bar { height: 6px; background: #2A2A3A; border-radius: 6px; margin-top: 8px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent2); border-radius: 6px; }
+  .card { background: var(--card); border-radius: var(--r); padding: 14px 16px; border: 1px solid var(--line); }
+  .card h3 { margin: 0 0 10px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+  .card.wide { grid-column: 1 / -1; }
+  .line { padding: 5px 0; border-bottom: 1px solid #24243A; white-space: pre-wrap; word-wrap: break-word; }
+  .line:last-child { border-bottom: none; }
+  .muted { color: var(--dim); } .faint { color: var(--faint); }
+  .tl { display: flex; gap: 10px; padding: 6px 8px; border-radius: 8px; }
+  .tl .t { color: var(--accent); font-variant-numeric: tabular-nums; min-width: 92px; font-weight: 600; }
+  .tl.past { opacity: .45; } .tl.now { background: #2A2550; outline: 1px solid var(--accent2); }
+  .tl.day { color: var(--fg); font-weight: 700; padding-top: 10px; }
+  .pre { white-space: pre-wrap; word-wrap: break-word; color: #D8D6EA; }
+  .mood { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 99px; background: #2A2A3A; color: var(--dim); margin-left: 6px; }
+  .mood.avoiding, .mood.irritated { color: var(--amber); } .mood.focused, .mood.motivated, .mood.calm { color: var(--green); } .mood.tired, .mood.low, .mood.stressed { color: #9FB3FF; }
+  details { border-bottom: 1px solid #24243A; padding: 6px 0; } details:last-child { border-bottom: none; }
+  summary { cursor: pointer; color: var(--fg); font-weight: 600; } summary span { color: var(--faint); font-weight: 400; }
+  .tr { margin: 8px 0 4px 2px; }
+  .tr .who { color: var(--accent); font-weight: 600; } .tr .who.me { color: var(--green); }
+  .filter { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; color: var(--fg); margin-bottom: 12px; font: inherit; }
+  mark { background: #5B4E00; color: #fff; }
+  .empty { padding: 50px 20px; text-align: center; color: var(--dim); }
+
+  aside { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .chat-head { padding: 14px 16px 10px; display: flex; align-items: center; gap: 8px; }
+  .chat-head b { letter-spacing: .12em; font-size: 12px; color: var(--accent); }
+  .msgs { flex: 1; overflow: auto; padding: 4px 16px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 92%; padding: 9px 12px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word; unicode-bidi: plaintext; }
+  .msg.user { align-self: flex-end; background: #2F2A5E; border-bottom-right-radius: 4px; }
+  .msg.assistant { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .msg.err { color: var(--red); background: #2A1A1E; border: 1px solid #4A2A30; }
+  .upd { align-self: stretch; background: #17221E; border: 1px solid #2B5243; border-radius: 12px; padding: 10px 12px; }
+  .upd b { color: var(--green); font-size: 12px; letter-spacing: .08em; }
+  .upd ul { margin: 6px 0; padding-left: 18px; color: #CFE9DD; }
+  .upd .row { display: flex; gap: 8px; margin-top: 8px; }
+  .upd button { border: none; border-radius: 8px; padding: 6px 12px; }
+  .go { background: var(--green); color: #0D1A14; font-weight: 700; } .no { background: #2A2A3A; }
+  .upd.done { opacity: .7; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 8px; }
+  .quick button { background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 4px 10px; font-size: 12px; color: var(--dim); }
+  .quick button:hover { color: var(--fg); border-color: var(--accent2); }
+  .composer { display: flex; gap: 8px; padding: 10px 16px 16px; border-top: 1px solid var(--line); }
+  .composer textarea { flex: 1; resize: none; height: 44px; max-height: 160px; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; unicode-bidi: plaintext; }
+  .composer textarea:focus { outline: none; border-color: var(--accent2); }
+  .send { background: var(--accent2); border: none; border-radius: 12px; padding: 0 16px; font-weight: 700; }
+  .send:disabled { opacity: .5; }
+  .typing { color: var(--faint); font-style: italic; }
+
+  .modal { position: fixed; inset: 0; background: rgba(5,5,10,.7); display: none; align-items: center; justify-content: center; z-index: 9; }
+  .modal.on { display: flex; }
+  .sheet { width: 520px; max-width: 92vw; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; }
+  .sheet h2 { margin: 0 0 4px; font-size: 18px; }
+  .sheet label { display: block; margin-top: 14px; font-size: 12px; color: var(--dim); font-weight: 600; }
+  .sheet input, .sheet select { width: 100%; margin-top: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: var(--fg); font: inherit; }
+  .sheet .hint { font-size: 12px; color: var(--faint); margin-top: 3px; }
+  .sheet .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .sheet .row button { border: none; border-radius: 10px; padding: 8px 16px; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } aside { border-left: none; border-top: 1px solid var(--line); height: 55vh; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">ATHENA<small>Desk</small></div>
+  <div class="chip" id="syncChip">Loading…</div>
+  <div class="chip" id="inboxChip" style="display:none"></div>
+  <div class="spacer"></div>
+  <button class="icon-btn" id="refreshBtn" title="Read the latest state from Notion">↻ Refresh</button>
+  <button class="icon-btn" id="setBtn" title="Settings">⚙</button>
+</header>
+<main>
+  <section class="left">
+    <nav id="tabs">
+      <button data-v="today" class="on">Today</button>
+      <button data-v="logs">Logs</button>
+      <button data-v="week">Week</button>
+      <button data-v="raw">Raw</button>
+    </nav>
+    <div class="view" id="view"><div class="empty">Reading Athena's state…</div></div>
+  </section>
+  <aside>
+    <div class="chat-head"><b>CHAT</b><span class="chip" id="brainChip"></span><div class="spacer"></div>
+      <button class="icon-btn" id="clearBtn" title="Start a new conversation">New</button></div>
+    <div class="msgs" id="msgs"></div>
+    <div class="quick" id="quick">
+      <button>What should I do now?</button>
+      <button>When am I free today?</button>
+      <button>Quiz me on my current lecture — one MCQ at a time</button>
+      <button>Plan my evening</button>
+    </div>
+    <div class="composer">
+      <textarea id="input" placeholder="Talk to Athena…" title="Enter to send · Shift+Enter for a new line"></textarea>
+      <button class="send" id="sendBtn">Send</button>
+    </div>
+  </aside>
+</main>
+
+<div class="modal" id="modal">
+  <div class="sheet">
+    <h2>Settings</h2>
+    <div class="hint">Saved only on this PC (in your AppData folder). Leave a key empty to keep the saved one.</div>
+    <label>Notion integration token</label>
+    <input id="sNotionKey" type="password" placeholder="ntn_…">
+    <div class="hint">The same token the phone app uses (Notion → Settings → Connections → your integration).</div>
+    <label>WakeCall page link</label>
+    <input id="sNotionPage" placeholder="https://www.notion.so/…">
+    <label>Gemini API key (free tier)</label>
+    <input id="sGemini" type="password" placeholder="AIza…">
+    <label>Claude API key (optional)</label>
+    <input id="sClaude" type="password" placeholder="sk-ant-…">
+    <label>Chat brain</label>
+    <select id="sBrain"><option value="gemini">Gemini — free</option><option value="claude">Claude Haiku — uses your API credit</option></select>
+    <div class="row"><button class="no" id="sCancel">Close</button><button class="go" id="sSave">Save</button></div>
+  </div>
+</div>
+
+<script>
+const TOKEN = location.hash.slice(1);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Athena-Token": TOKEN, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) throw new Error(r.status === 403 ? "Session expired — close this window and start Athena Desk again." : "Error " + r.status);
+  return r.json();
+}
+
+// ---------- report parsing ----------
+const HEADERS = ["RESPONSIBILITIES","SCHEDULE","ABSENCES","SETTINGS","GOALS","MASTER PLAN","STUDY","TASKS","PLANNED CALLS","PLAN",
+  "CHANGES CLAUDE","PHONE TODAY","WEEKLY REPORT","PROFILE","NOTES FROM CALLS","MANAGER CHAT","CALL TRANSCRIPTS"];
+const STATUS = ["MANAGER REVIEW STATUS:","PRESSURE:","DAY PLAN STATUS:"];
+function parse(text) {
+  const lines = text.split("\n"); const sec = { _head: [] }; const status = {}; let cur = "_head";
+  for (const raw of lines) {
+    const l = raw.trimEnd();
+    const st = STATUS.find(s => l.startsWith(s));
+    if (st) { status[st.slice(0, -1)] = l.slice(st.length).trim(); continue; }
+    const h = HEADERS.find(h => l.startsWith(h) && !l.includes(":") && (l.length === h.length || /[\s(]/.test(l[h.length])));
+    if (h) { cur = h; sec[cur] = []; continue; }
+    (sec[cur] ||= []).push(l);
+  }
+  for (const k in sec) { while (sec[k].length && !sec[k][0].trim()) sec[k].shift(); while (sec[k].length && !sec[k].at(-1).trim()) sec[k].pop(); }
+  return { sec, status, title: (sec._head.find(l => l.startsWith("WAKECALL REPORT")) || "") };
+}
+const S = (p, k) => (p.sec[k] || []);
+const pick = (p, k, prefix) => (S(p, k).find(l => l.startsWith(prefix)) || "").slice(prefix.length).trim();
+
+// "WAKECALL REPORT — Tue 15 Dec, 00:57" → minutes ago
+function syncedAgo(title) {
+  const m = title.match(/(\d{1,2}) (\w{3}), (\d{1,2}):(\d{2})/); if (!m) return null;
+  const now = new Date(); const d = new Date(`${m[1]} ${m[2]} ${now.getFullYear()} ${m[3]}:${m[4]}`);
+  if (d - now > 86400000) d.setFullYear(now.getFullYear() - 1);
+  return { label: `${m[1]} ${m[2]}, ${m[3]}:${m[4]}`, min: Math.round((now - d) / 60000) };
+}
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const toMin = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+
+// ---------- views ----------
+let P = null, RAW = "", INBOX = "", view = "today", rawFilter = "";
+
+function tile(k, v, s, pct, color) {
+  return `<div class="tile"><div class="k">${esc(k)}</div><div class="v" style="${color ? "color:" + color : ""}">${esc(v)}</div>` +
+    (s ? `<div class="s">${esc(s)}</div>` : "") + (pct != null ? `<div class="bar"><i style="width:${Math.max(2, Math.min(100, pct))}%;${color ? "background:" + color : ""}"></i></div>` : "") + `</div>`;
+}
+const card = (title, body, wide) => `<div class="card${wide ? " wide" : ""}"><h3>${esc(title)}</h3>${body}</div>`;
+const lines = arr => arr.length ? arr.map(l => `<div class="line">${md(l)}</div>`).join("") : `<div class="muted">—</div>`;
+
+function planView(arr) {
+  if (!arr.length) return `<div class="muted">No plan yet.</div>`;
+  const today = new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }); // "Tue 15 Dec"
+  let isToday = true; const n = nowMin(); const out = [];
+  for (const l of arr) {
+    const s = l.trim(); if (!s) continue;
+    if (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} \w{3}/.test(s)) {
+      isToday = s.replace(",", "").startsWith(today.replace(",", "")); out.push(`<div class="tl day">${esc(s)}</div>`); continue;
+    }
+    const m = s.match(/^(\d{1,2}:\d{2})(?:\s*[-–]\s*(\d{1,2}:\d{2}))?\s*(.*)$/);
+    if (!m) { out.push(`<div class="tl"><span class="t"></span><span>${md(s)}</span></div>`); continue; }
+    const a = toMin(m[1]), b = m[2] ? toMin(m[2]) : a + 15;
+    const cls = !isToday ? "" : (n >= b ? " past" : (n >= a ? " now" : ""));
+    out.push(`<div class="tl${cls}"><span class="t">${esc(m[1])}${m[2] ? "–" + esc(m[2]) : ""}</span><span>${md(m[3])}</span></div>`);
+  }
+  return out.join("");
+}
+
+function renderToday(p) {
+  const abs = S(p, "ABSENCES").map(l => l.match(/^(\S+): ([\d.]+) of ([\d.]+) h used, ([\d.]+) h left/)).filter(Boolean);
+  const studyLine = S(p, "STUDY")[0] || "";
+  const sm = studyLine.match(/(\d+) lectures.*?missed (\d+), attended not studied (\d+), studied (\d+), reviewed (\d+)/);
+  const exams = pick(p, "SCHEDULE", "EXAMS AHEAD:");
+  const ex = exams.match(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})-\S+ ([^;]+)/);
+  const pr = (p.status["PRESSURE"] || "").match(/kept (\d+) of last (\d+)/);
+  let t = "";
+  { const nw = pick(p, "SCHEDULE", "NOW:") || "—"; const m = nw.match(/^(.*?)\s*\((next: .*)\)$/); t += tile("Now", m ? m[1] : nw, m ? m[2] : ""); }
+  for (const a of abs) { const left = +a[4], pct = 100 * (+a[2]) / (+a[3]); t += tile(a[1] + " absences", `${a[4]} h left`, `${a[2]} of ${a[3]} h used`, pct, left <= 1 ? "var(--red)" : left <= 3 ? "var(--amber)" : "var(--green)"); }
+  if (sm) { const done = +sm[4] + +sm[5], tot = +sm[1]; t += tile("Study", `${done} / ${tot}`, `missed ${sm[2]} · unstudied ${sm[3]} · reviewed ${sm[5]}`, 100 * done / tot); }
+  if (ex) { const days = Math.ceil((new Date(ex[1] + "T" + ex[2]) - new Date()) / 86400000); t += tile("Next exam", `${days} days`, ex[3].trim(), null, days <= 7 ? "var(--amber)" : null); }
+  if (pr) t += tile("Commitments", `${pr[1]} / ${pr[2]} kept`, (p.status["PRESSURE"] || "").split("—")[0].trim(), 100 * pr[1] / pr[2], +pr[1] / +pr[2] < .4 ? "var(--red)" : null);
+
+  const sched = S(p, "SCHEDULE").filter(l => !l.startsWith("NOW:") && !l.startsWith("EXAMS AHEAD:"));
+  const study = S(p, "STUDY"); const ni = study.indexOf("Next:"), li = study.indexOf("Ledger:");
+  const next = ni >= 0 ? study.slice(ni + 1, li > ni ? li : undefined).map(l => l.replace(/^- /, "")) : [];
+  const tasks = S(p, "TASKS").map(l => l.replace(/^• /, ""));
+  const calls = S(p, "PLANNED CALLS").map(l => l.replace(/^- /, ""));
+  return `<div class="tiles">${t}</div><div class="grid">` +
+    card("Today's plan", planView(S(p, "PLAN"))) +
+    card("Schedule", lines(sched.map(l => l.replace(/^(TODAY FREE|TOMORROW FREE|TODAY|TOMORROW|NEXT DAYS):?/, "**$1**")))) +
+    card("Tasks", lines(tasks)) +
+    card("Planned calls", lines(calls)) +
+    card("Next study items", lines(next)) + `</div>`;
+}
+
+function renderLogs(p) {
+  const notes = S(p, "NOTES FROM CALLS").filter(l => l.trim()).reverse().map(l => {
+    const moods = [...l.matchAll(/\[mood: (\w+)\]/g)].map(m => m[1]);
+    const clean = l.replace(/\s*\[mood: \w+\]/g, "");
+    const m = clean.match(/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}): (.*)$/);
+    return `<div class="line">${m ? `<span class="faint">${esc(m[1])}</span>  ${md(m[2])}` : md(clean)}${[...new Set(moods)].map(x => `<span class="mood ${esc(x)}">${esc(x)}</span>`).join("")}</div>`;
+  }).join("") || `<div class="muted">—</div>`;
+  const tr = S(p, "CALL TRANSCRIPTS"); const calls = []; let cur = null;
+  for (const l of tr) { if (l.startsWith("— ")) { cur = { head: l.slice(2), body: [] }; calls.push(cur); } else if (cur && l.trim()) cur.body.push(l); }
+  const trHtml = calls.reverse().map((c, i) => {
+    const [when, kind] = c.head.split(" · ");
+    const end = c.body.find(l => l.startsWith("[Call ended")) || "";
+    const body = c.body.filter(l => !l.startsWith("[Call ended")).map(l => {
+      const m = l.match(/^(Voice|Alef): (.*)$/);
+      return m ? `<div class="tr"><span class="who ${m[1] === "Alef" ? "me" : ""}">${m[1] === "Voice" ? "Athena" : "Alef"}</span>  ${esc(m[2])}</div>` : `<div class="tr muted">${esc(l)}</div>`;
+    }).join("");
+    return `<details${i === 0 ? " open" : ""}><summary>${esc(when)} <span>· ${esc(kind || "")} ${end ? "· " + esc(end.replace(/^\[Call ended: |\]$/g, "")) : ""}</span></summary>${body}</details>`;
+  }).join("") || `<div class="muted">—</div>`;
+  const phone = S(p, "PHONE TODAY");
+  const st = Object.entries(p.status).map(([k, v]) => `**${k}:** ${v}`);
+  return `<div class="grid">` + card("Notes from calls", notes, true) + card("Call transcripts", trHtml, true) +
+    card("Manager chat on the phone", lines(S(p, "MANAGER CHAT").map(l => l.replace(/^(Alef|Manager):/, "**$1:**")))) +
+    card("Changes the in-app manager made", lines(S(p, "CHANGES CLAUDE").map(l => l.replace(/^- /, "")))) +
+    card("Phone & system status", lines([...phone, ...st])) + `</div>`;
+}
+
+function renderWeek(p) {
+  const pre = arr => arr.length ? `<div class="pre">${md(arr.join("\n"))}</div>` : `<div class="muted">—</div>`;
+  const ledger = (() => { const s = S(p, "STUDY"); const i = s.indexOf("Ledger:"); return i >= 0 ? s.slice(i + 1) : []; })();
+  return `<div class="grid">` + card("Weekly report", pre(S(p, "WEEKLY REPORT")), true) +
+    card("Goals", lines(S(p, "GOALS"))) + card("Responsibilities", lines(S(p, "RESPONSIBILITIES"))) +
+    card("Master plan", pre(S(p, "MASTER PLAN")), true) + card("Profile", pre(S(p, "PROFILE")), true) +
+    card("Study ledger", lines(ledger.map(l => l.replace(/ · (missed|studied|reviewed|attended|upcoming)$/, " · **$1**")))) +
+    card("Settings on the phone", pre(S(p, "SETTINGS"))) + `</div>`;
+}
+
+function renderRaw() {
+  const f = rawFilter.trim().toLowerCase();
+  const shown = f ? RAW.split("\n").filter(l => l.toLowerCase().includes(f)) : RAW.split("\n");
+  let body = esc(shown.join("\n"));
+  if (f) body = body.replace(new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), m => `<mark>${m}</mark>`);
+  return `<input class="filter" id="rawFilter" placeholder="Filter lines…" value="${esc(rawFilter)}"><div class="card"><div class="pre">${body}</div></div>`;
+}
+
+function render() {
+  const v = $("#view");
+  if (!P) return;
+  const keep = v.scrollTop;
+  v.innerHTML = view === "today" ? renderToday(P) : view === "logs" ? renderLogs(P) : view === "week" ? renderWeek(P) : renderRaw();
+  v.scrollTop = keep;
+  if (view === "raw") { const i = $("#rawFilter"); i.oninput = () => { rawFilter = i.value; const pos = i.selectionStart; render(); const j = $("#rawFilter"); j.focus(); j.setSelectionRange(pos, pos); }; }
+}
+
+async function load(force) {
+  $("#syncChip").textContent = "Reading Notion…"; $("#syncChip").className = "chip";
+  try {
+    const r = await api("/api/state" + (force ? "?force=1" : ""));
+    if (r.error) { $("#syncChip").textContent = r.error; $("#syncChip").className = "chip bad"; if (!P) $("#view").innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
+    RAW = r.state; INBOX = r.inbox; P = parse(RAW);
+    const ago = syncedAgo(P.title);
+    const chip = $("#syncChip");
+    if (ago) { chip.textContent = `Phone synced ${ago.label} · ${ago.min < 60 ? ago.min + " min" : Math.round(ago.min / 60) + " h"} ago`; chip.className = "chip " + (ago.min > 90 ? "warn" : "ok"); }
+    else { chip.textContent = "Phone state loaded"; chip.className = "chip ok"; }
+    const ib = $("#inboxChip"); ib.style.display = "";
+    if (INBOX.includes("WAKECALL-UPDATE")) { ib.textContent = "⏳ Update waiting for the phone"; ib.className = "chip warn"; }
+    else { ib.textContent = (INBOX.split("\n")[0] || "Inbox empty").slice(0, 120); ib.className = "chip " + (INBOX.startsWith("✗") ? "bad" : ""); }
+    ib.title = INBOX;
+    render();
+  } catch (e) { $("#syncChip").textContent = e.message; $("#syncChip").className = "chip bad"; }
+}
+
+// ---------- chat ----------
+let chat = [];
+try { chat = JSON.parse(localStorage.getItem("athena-chat") || "[]"); } catch { chat = []; }
+const saveChat = () => { try { localStorage.setItem("athena-chat", JSON.stringify(chat.slice(-60))); } catch {} };
+
+const FIELD = {
+  tasks: v => `Tasks → ${v.length} items (replaces the list)`, plan: () => "Today's plan updated", responsibilities: v => `Responsibilities → ${v.length} (replaces the list)`,
+  add_calls: v => v.map(c => `Call ${c.at ? "at " + c.at : "in " + c.in_min + " min"}: ${c.why || ""}`).join("\n"), calls: v => `Call queue replaced (${v.length} calls)`,
+  quiet_until: v => v ? `Quiet until ${v}` : "Quiet time ended", schedule_add: v => "Add to schedule: " + v.join("; "), schedule_remove: v => "Remove from schedule: " + v.join("; "),
+  weekly_add: v => "Weekly add: " + v.join("; "), weekly_remove: v => "Weekly remove: " + v.join("; "), calendar_ignore: v => "Ignore events: " + v.join("; "),
+  lectures: v => v.map(l => `${l.title} → ${l.status}`).join("\n"), absence: v => `Absence: ${v.committee} +${v.hours} h`, settings: v => "Settings (phone asks you to Allow): " + Object.entries(v).map(([k, x]) => k + "=" + x).join(", "),
+};
+function describe(u) { const out = []; for (const [k, v] of Object.entries(u)) { try { out.push(...String(FIELD[k] ? FIELD[k](v) : k + ": " + JSON.stringify(v)).split("\n")); } catch { out.push(k); } } return out; }
+
+function drawChat() {
+  const box = $("#msgs");
+  if (!chat.length) { box.innerHTML = `<div class="msg assistant">It's Athena. Your phone's plan and logs are on the left. What's the move?</div>`; return; }
+  box.innerHTML = chat.map((m, i) => {
+    if (m.role === "update") return `<div class="upd${m.state ? " done" : ""}"><b>CHANGE FOR THE PHONE</b><ul>${describe(m.update).map(l => `<li>${esc(l)}</li>`).join("")}</ul>` +
+      (m.state ? `<div class="faint">${esc(m.state)}</div>` : `<div class="row"><button class="go" data-apply="${i}">Send to phone</button><button class="no" data-skip="${i}">Discard</button></div>`) + `</div>`;
+    return `<div class="msg ${m.role}${m.error ? " err" : ""}" dir="auto">${md(m.content)}</div>`;
+  }).join("") + (busy ? `<div class="msg assistant typing">Athena is thinking…</div>` : "");
+  box.scrollTop = box.scrollHeight;
+}
+
+let busy = false;
+async function send(text) {
+  text = text.trim(); if (!text || busy) return;
+  chat.push({ role: "user", content: text }); busy = true; $("#sendBtn").disabled = true; drawChat(); saveChat();
+  const history = chat.filter(m => (m.role === "user" || m.role === "assistant") && !m.error).map(m => ({ role: m.role, content: m.content }));
+  try {
+    const r = await api("/api/chat", { messages: history });
+    if (r.error) chat.push({ role: "assistant", content: r.error, error: true });
+    else {
+      chat.push({ role: "assistant", content: r.text || "(change below)" });
+      if (r.update && Object.keys(r.update).length) chat.push({ role: "update", update: r.update });
+    }
+  } catch (e) { chat.push({ role: "assistant", content: e.message, error: true }); }
+  busy = false; $("#sendBtn").disabled = false; saveChat(); drawChat();
+}
+
+$("#msgs").addEventListener("click", async e => {
+  const a = e.target.dataset.apply, s = e.target.dataset.skip;
+  if (s != null) { chat[s].state = "Discarded."; saveChat(); drawChat(); }
+  if (a != null) {
+    e.target.disabled = true; e.target.textContent = "Sending…";
+    try {
+      const r = await api("/api/apply", chat[a].update);
+      chat[a].state = r.error ? "✗ " + r.error : `✓ Sent ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${r.merged ? " (merged with an update still waiting)" : ""} — the phone applies it within ~15 min or when you open the app.`;
+    } catch (err) { chat[a].state = "✗ " + err.message; }
+    saveChat(); drawChat(); load(true);
+  }
+});
+
+const input = $("#input");
+input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); const t = input.value; input.value = ""; send(t); } });
+input.addEventListener("input", () => { input.style.height = "44px"; input.style.height = Math.min(160, input.scrollHeight) + "px"; });
+$("#sendBtn").onclick = () => { const t = input.value; input.value = ""; send(t); };
+$("#quick").addEventListener("click", e => { if (e.target.tagName === "BUTTON") send(e.target.textContent); });
+$("#clearBtn").onclick = () => { chat = []; saveChat(); drawChat(); };
+$("#tabs").addEventListener("click", e => { const v = e.target.dataset.v; if (!v) return; view = v; document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); render(); });
+$("#refreshBtn").onclick = () => load(true);
+
+// ---------- settings ----------
+async function loadConfig() {
+  const c = await api("/api/config");
+  $("#sNotionPage").value = c.notion_page || "";
+  $("#sNotionKey").placeholder = c.notion_key ? "saved ✓ (type to replace)" : "ntn_…";
+  $("#sGemini").placeholder = c.gemini_key ? "saved ✓ (type to replace)" : "AIza…";
+  $("#sClaude").placeholder = c.claude_key ? "saved ✓ (type to replace)" : "sk-ant-…";
+  $("#sBrain").value = c.brain || (c.gemini_key ? "gemini" : "claude");
+  $("#brainChip").textContent = c.active_brain ? (c.active_brain === "gemini" ? "Gemini · free" : "Claude Haiku") : "no chat key";
+  document.title = "Athena Desk " + c.version;
+  return c;
+}
+$("#setBtn").onclick = () => $("#modal").classList.add("on");
+$("#sCancel").onclick = () => $("#modal").classList.remove("on");
+$("#sSave").onclick = async () => {
+  await api("/api/config", { notion_key: $("#sNotionKey").value, notion_page: $("#sNotionPage").value, gemini_key: $("#sGemini").value, claude_key: $("#sClaude").value, brain: $("#sBrain").value });
+  ["#sNotionKey", "#sGemini", "#sClaude"].forEach(s => $(s).value = "");
+  $("#modal").classList.remove("on"); await loadConfig(); load(true);
+};
+
+(async () => {
+  drawChat();
+  try {
+    const c = await loadConfig();
+    if (!c.notion_key || !c.notion_page || !c.active_brain) $("#modal").classList.add("on");
+  } catch (e) { $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  load(false);
+  setInterval(() => api("/api/ping").catch(() => {}), 30000);
+  setInterval(() => load(false), 120000);
+  setInterval(() => { if (view === "today") render(); }, 60000);
+})();
+</script>
+</body>
+</html>
