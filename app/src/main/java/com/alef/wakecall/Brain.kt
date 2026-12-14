@@ -163,7 +163,7 @@ Plain text, max 170 words, 6-9 short lines, each starting with a label:
 - Sleep/energy: when he answers wake-ups, late nights.
 - Cares about: what he brings up on his own (music, ideas, people) — things worth asking about.
 - Be careful with: anything personal he's been going through, as one neutral line, no details.
-Rules: only what the data shows — no guesses, no diagnoses, no labels for his personality. Keep what's in the OLD PROFILE that's still true; drop what's outdated. Written for the voice, in English, no markdown.
+Rules: NO numbers that change week to week (absence hours, lectures done, hours left, exam countdowns) — the voice gets those live, and stale ones mislead it. Only what the data shows — no guesses, no diagnoses, no labels for his personality. Keep what's in the OLD PROFILE that's still true; drop what's outdated. Written for the voice, in English, no markdown.
 """.trim()
         val user = "OLD PROFILE:\n" + Prefs.profile(c).ifBlank { "(none)" } +
             "\n\nWEEKLY REPORT:\n" + Prefs.weekReport(c).ifBlank { "(none)" } +

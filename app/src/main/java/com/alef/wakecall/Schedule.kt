@@ -50,6 +50,7 @@ object Schedule {
         val key = dayFmt.format(day.time)
         val dow = DAYS[day.get(Calendar.DAY_OF_WEEK) - 1]
         val out = mutableListOf<Block>()
+        val ignore = Prefs.calIgnore(c)
         datedLines(c).forEach { l ->
             val m = datedRe.find(l) ?: return@forEach
             if (m.groupValues[1] == key) out.add(Block(at(day, m.groupValues[2]), at(day, m.groupValues[3]), m.groupValues[4]))
@@ -59,6 +60,7 @@ object Schedule {
             if (m.groupValues[1].take(3).equals(dow, ignoreCase = true))
                 out.add(Block(at(day, m.groupValues[2]), at(day, m.groupValues[3]), m.groupValues[4]))
         }
+        out.removeAll { b -> ignore.any { b.title.contains(it, ignoreCase = true) } }
         val cal = calendarBlocks(c, day.timeInMillis, day.timeInMillis + 86_400_000L)
             .filter { e -> out.none { kotlin.math.abs(it.start - e.start) < 6 * 60_000L && kotlin.math.abs(it.end - e.end) < 6 * 60_000L } }
         out.addAll(cal)

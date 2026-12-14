@@ -44,6 +44,42 @@ object Watchdog {
         "tv.twitch.android.app" to "Twitch",
     )
 
+    /** Non-distracting apps that may be named; anything else is reported only as "other apps". */
+    private val NAMED = mapOf(
+        "com.anthropic.claude" to "Claude",
+        "com.openai.chatgpt" to "ChatGPT",
+        "com.google.android.apps.bard" to "Gemini",
+        "com.google.android.googlequicksearchbox" to "Google",
+        "com.android.chrome" to "Chrome",
+        "com.sec.android.app.sbrowser" to "Samsung Internet",
+        "com.whatsapp" to "WhatsApp",
+    )
+    private fun label(p: String) = APPS[p] ?: NAMED[p]
+    private val SAFE_LABELS get() = (APPS.values + NAMED.values).map { it.lowercase() }.toSet()
+
+    /** One-time scrub: older notes stored raw package names. Keep known names, fold the rest into "other apps". */
+    fun scrubNotes(c: Context) {
+        if (Prefs.flag(c, "notesScrubbed10")) return
+        val safe = SAFE_LABELS
+        val fixed = Prefs.notes(c).lines().joinToString("\n") { line ->
+            if (!line.contains("Surprise call")) line
+            else Regex("""\(([^()]*\d+m[^()]*)\)""").replace(line) { m ->
+                var other = 0
+                val kept = m.groupValues[1].split(", ").mapNotNull { part ->
+                    val mm = Regex("""^(.*) (\d+)m$""").find(part.trim())
+                    when {
+                        mm == null -> null
+                        mm.groupValues[1].lowercase() in safe -> part.trim()
+                        else -> { other += mm.groupValues[2].toInt(); null }
+                    }
+                }
+                "(" + (kept + if (other > 0) listOf("other apps ${other}m") else emptyList()).joinToString(", ").ifBlank { "apps hidden" } + ")"
+            }
+        }
+        Prefs.setNotesRaw(c, fixed)
+        Prefs.setFlag(c, "notesScrubbed10")
+    }
+
     /** Blocks where phone use is expected or that aren't work. */
     private val NOT_WATCHED = Regex(
         "shift|ebri[sş]em|class|lecture at|break|lunch|dinner|breakfast|meal|eat|rest|sleep|nap|free|commute|gym|walk|" +
@@ -113,10 +149,13 @@ object Watchdog {
 
     private fun mins(ms: Long) = (ms / 60_000L).toInt()
 
-    private fun top(m: Map<String, Long>, only: Set<String>? = null): String =
-        m.filterKeys { only == null || it in only }.filterKeys { !isLauncherOrSystem(it) }
-            .entries.sortedByDescending { it.value }.take(3)
-            .joinToString(", ") { "${APPS[it.key] ?: it.key.substringAfterLast('.')} ${mins(it.value)}m" }
+    private fun top(m: Map<String, Long>, only: Set<String>? = null): String {
+        val shown = m.filterKeys { only == null || it in only }.filterKeys { !isLauncherOrSystem(it) }
+        val named = shown.filterKeys { label(it) != null }.entries.sortedByDescending { it.value }.take(3)
+            .map { "${label(it.key)} ${mins(it.value)}m" }
+        val otherMs = shown.filterKeys { label(it) == null }.values.sum()
+        return (named + if (mins(otherMs) > 0) listOf("other apps ${mins(otherMs)}m") else emptyList()).joinToString(", ")
+    }
 
     /** Is the stored plan about today? (made by today's planner, or written in the last 20 h by the nightly/chat planner) */
     fun planFresh(c: Context): Boolean =
@@ -157,6 +196,7 @@ object Watchdog {
 
     fun tick(c: Context) {
         try {
+            scrubNotes(c)
             val why = try { check(c) } catch (e: Exception) { "error: ${e.message?.take(60)}" }
             Prefs.setWatchLog(c, hm.format(Date()) + " " + why)
         } finally { schedule(c) }

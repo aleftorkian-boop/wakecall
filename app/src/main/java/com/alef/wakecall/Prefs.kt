@@ -124,7 +124,7 @@ object Prefs {
     fun goals(c: Context): JSONArray = try { JSONArray(p(c).getString("goals", "[]")) } catch (_: Exception) { JSONArray() }
     fun setGoals(c: Context, a: JSONArray) = p(c).edit().putString("goals", a.toString()).apply()
     fun masterPlan(c: Context) = p(c).getString("masterPlan", "") ?: ""
-    fun setMasterPlan(c: Context, v: String) { p(c).edit().putString("masterPlan", v.trim().take(2500)).apply(); Widgets.refresh(c) }
+    fun setMasterPlan(c: Context, v: String) { p(c).edit().putString("masterPlan", v.trim().take(4500)).apply(); Widgets.refresh(c) }
     fun lastCallEnd(c: Context) = p(c).getLong("lastCallEnd", 0L)
     fun setLastCallEnd(c: Context) = p(c).edit().putLong("lastCallEnd", System.currentTimeMillis()).apply()
     fun planStatus(c: Context) = p(c).getString("planStatus", "never") ?: "never"
@@ -244,6 +244,9 @@ object Prefs {
         val lines = (notes(c).lines().filter { it.isNotBlank() } + note.replace("\n", " ")).takeLast(40)
         p(c).edit().putString("notes", lines.joinToString("\n")).apply()
     }
+    fun setNotesRaw(c: Context, v: String) = p(c).edit().putString("notes", v).apply()
+    fun flag(c: Context, k: String) = p(c).getBoolean("flag_$k", false)
+    fun setFlag(c: Context, k: String) = p(c).edit().putBoolean("flag_$k", true).apply()
     /** Remove notes by 1-based number. */
     fun dropNotes(c: Context, numbers: List<Int>) {
         val all = notes(c).lines().filter { it.isNotBlank() }

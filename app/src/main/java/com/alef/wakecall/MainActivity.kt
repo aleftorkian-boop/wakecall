@@ -47,6 +47,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Watchdog.scrubNotes(this)
         window.statusBarColor = bg
         window.navigationBarColor = bg
         content = LinearLayout(this).apply {
