@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Watchdog.scrubNotes(this)
+        Prefs.migrateV11(this)
         window.statusBarColor = bg
         window.navigationBarColor = bg
         content = LinearLayout(this).apply {
@@ -223,6 +224,10 @@ class MainActivity : Activity() {
                 text = "📞  Call"; textSize = 17f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER; background = rounded(green, 26); setOnClickListener { callNow() }
             }, LinearLayout.LayoutParams(0, dp(56), 1f).apply { rightMargin = dp(6) })
+            addView(TextView(this@MainActivity).apply {
+                text = "⚔  Spar"; textSize = 17f; setTextColor(fg); typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER; background = rounded(card, 26); setOnClickListener { sparNow() }
+            }, LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(6); rightMargin = dp(6) })
             addView(TextView(this@MainActivity).apply {
                 text = "💬  Message"; textSize = 17f; setTextColor(fg)
                 gravity = Gravity.CENTER; background = rounded(card, 26)
@@ -417,6 +422,18 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null).show()
     }
 
+    /** Quick quiz on what he's studying now: the current study block, else the next study item. */
+    private fun sparNow() {
+        if (Prefs.apiKey(this).isBlank()) { editApiKey(); return }
+        if (Prefs.geminiKey(this).isBlank()) { Toast.makeText(this, "Sparring needs the Gemini key (Live call).", Toast.LENGTH_LONG).show(); return }
+        val nowMin = java.util.Calendar.getInstance().let { it.get(java.util.Calendar.HOUR_OF_DAY) * 60 + it.get(java.util.Calendar.MINUTE) }
+        val block = if (Watchdog.planFresh(this)) Watchdog.todayBlocks(this).firstOrNull { nowMin in it.first until it.second }?.third else null
+        val topic = block ?: Study.nextText(this, 1).lines().firstOrNull { it.isNotBlank() }?.removePrefix("-")?.trim() ?: ""
+        Prefs.setCurrentReason(this, Manager.SPAR + topic.take(80))
+        Manager.prefetch(this, Scheduler.MODE_PLANNED)
+        startActivity(Intent(this, LiveCallActivity::class.java).putExtra("mode", Scheduler.MODE_PLANNED))
+    }
+
     private fun callNow() {
         if (Prefs.apiKey(this).isBlank()) { editApiKey(); return }
         if (Prefs.geminiKey(this).isNotBlank()) {
@@ -571,10 +588,10 @@ class MainActivity : Activity() {
                         "Strict — firm, minimal words"), Prefs.tone(this)) { d, i -> Prefs.setTone(this, i); d.dismiss(); render() }
                     .show()
             },
-            row("Personality", listOf("Secretary", "Strategist")[Prefs.persona(this)]) {
+            row("Personality", listOf("Secretary", "Athena (mentor)")[Prefs.persona(this)]) {
                 AlertDialog.Builder(this).setTitle("Athena's personality")
                     .setSingleChoiceItems(arrayOf("Secretary — plain, practical",
-                        "Strategist — the goddess of wisdom as your mentor: plans like a war campaign, cool and sharp, disappointed by impulse"),
+                        "Athena — your mentor and ally: strategist, demanding about results, on your side, changes tactics instead of getting colder"),
                         Prefs.persona(this)) { d, i -> Prefs.setPersona(this, i); d.dismiss(); render() }
                     .show()
             },
@@ -818,14 +835,14 @@ class MainActivity : Activity() {
     private fun chooseGeminiVoice() {
         val voices = GeminiTts.VOICES
         AlertDialog.Builder(this).setTitle("Gemini voice (tap to hear — uses 1 of today's free lines)")
-            .setItems(voices.toTypedArray()) { _, i ->
+            .setItems(voices.map { v -> (if (v == Prefs.geminiVoice(this)) "✓ " else "") + "$v — ${GeminiTts.TRAITS[v]}" }.toTypedArray()) { _, i ->
                 Prefs.setGeminiVoice(this, voices[i])
                 render()
                 if (Prefs.geminiKey(this).isBlank()) { editGeminiKey(); return@setItems }
                 Toast.makeText(this, "Generating sample…", Toast.LENGTH_SHORT).show()
                 val app = applicationContext
                 Thread {
-                    val a = GeminiTts.synthesize(app, "Alef. Wake up. This is how I'll sound on your calls.",
+                    val a = GeminiTts.synthesize(app, "Alef. It's Athena. One move at a time — what's yours right now?",
                         GeminiTts.style(Scheduler.MODE_CALL))
                     runOnUiThread {
                         if (a == null) Toast.makeText(this, "Couldn't get a sample (free limit used up or no connection).", Toast.LENGTH_LONG).show()

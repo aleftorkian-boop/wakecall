@@ -46,7 +46,16 @@ object Manager {
     private val fmt get() = SimpleDateFormat("EEE d MMM yyyy, HH:mm", Locale.US)
     private fun now() = fmt.format(Date())
 
-    fun modeName(c: Context, mode: String) = when (mode) {
+    const val SPAR = "Spar: "
+    fun isSpar(c: Context, mode: String) = mode == Scheduler.MODE_PLANNED && Prefs.currentReason(c).contains("Spar:", ignoreCase = true)
+    private fun sparTopic(c: Context) = Prefs.currentReason(c).substringAfter("Spar:", "").substringAfter("spar:", "").trim()
+
+    fun modeName(c: Context, mode: String) = when {
+        isSpar(c, mode) -> "SPARRING CALL (quick quiz inside his study block). Topic: ${sparTopic(c).ifBlank { "the lecture he's on" }}"
+        else -> modeNameBase(c, mode)
+    }
+
+    private fun modeNameBase(c: Context, mode: String) = when (mode) {
         Scheduler.MODE_WAKE -> "WAKE-UP CALL (he is probably still in bed)"
         Scheduler.MODE_PLANNED -> "PLANNED CHECK-IN you scheduled. Reason: ${Prefs.currentReason(c).ifBlank { "follow-up" }}"
         Scheduler.MODE_CHECK -> "RANDOM CHECK-IN"
@@ -98,6 +107,7 @@ ${numberedResp(c)}
 OPEN TASKS:
 ${openTasks(c)}
 PLAN: ${Prefs.plan(c).ifBlank { "(none)" }}
+MOVED FOR HIM (not yet told): ${Prefs.moved(c).ifBlank { "(nothing)" }}
 PLANNED CALLS:
 ${upcoming(c)}
 GOALS (priority order — every decision serves these):
@@ -132,7 +142,7 @@ ${recentCalls(c)}
     private fun makeBrief(c: Context, mode: String): String? {
         val system = "You are Claude, Alef's behind-the-scenes accountability manager (he's a 3rd-year med student in Ankara). " +
             "A voice agent will talk to him now; you never speak to him. Write its brief: goal (1 line); " +
-            "QUESTIONS: 3-4 specific, curious questions in priority order — (a) did the thing planned since the last call actually happen (quote it)? " +
+            "QUESTIONS: 2-3 specific, curious questions in priority order — (a) did the thing planned since the last call actually happen (quote it)? " +
             "(b) anything changed or new today/this week (events, tasks, cancellations)? (c) one thing you DON'T know yet and need for planning " +
             "(e.g. tonight's or tomorrow's plan, an upcoming exam/shift/class prep, a responsibility nobody asked about lately). " +
             "Never ask what the packet already answers. when to end; tone (${listOf("relaxed and friendly", "calm, warm but efficient", "firm, minimal words")[Prefs.tone(c)]}; firmer if he keeps postponing). " +
@@ -140,7 +150,9 @@ ${recentCalls(c)}
             "Wake-up call: get him up, then lock in that first task and its start time. If he called himself: follow his lead. " +
             "Start the brief with FACTS: 1-2 lines copied exactly from the packet — today's remaining classes/shifts with times, the next planned block, his wake-up call time. The voice must not contradict FACTS on its own, but if Alef corrects one, he is right (the calendar can be stale): accept it and record it. " +
             "When you tell the voice a rule or demand, add its purpose in a few words, so it can adapt sensibly if he has a real constraint. " +
-            "If PRESSURE is TIGHT, tell the voice to be firmer and to pin exact start times. Plain text, max 140 words."
+            "If PRESSURE is TIGHT, the method is failing, not his willpower: tell the voice to shrink the first step, offer two start times and let him pick, and reuse what has worked (profile) — not harsher words. " +
+            "If the call is a SPARRING CALL: skip the accountability questions; give the lecture/topic (from the reason, PLAN or NEXT STUDY ITEMS) and 3 key concepts from it the quiz should test. " +
+            "Plain text, max 140 words."
         val r = Claude.chat(c, system, listOf("user" to packet(c, mode)), 380)
         return if (r.startsWith("[ERROR]") || r.isBlank()) null else r
     }
@@ -159,9 +171,10 @@ You are Athena, the voice of Alef's (Amirhossein's) personal secretary on the ph
 STYLE:
 ${toneText(c, mode)}
 ${personaText(c)}
-${if (Prefs.pressure(c) == 2) "- He has been breaking his commitments lately: be noticeably firmer, pin exact start times, and don't accept 'later'. Firm on WHAT and WHEN, never stubborn about HOW." else ""}
+${if (Prefs.pressure(c) == 2) "- He has been breaking his commitments lately. That means the METHOD isn't working, not that he needs harsher words: shrink the first step (first 15 min = open the PDF and read the headings out loud), offer two concrete start times and let HIM pick (he keeps times he sets himself), and use what the profile says works. Never recite his broken promises, never threaten, never argue about HOW (phone location, which room) — only WHAT and WHEN." else ""}
 - THINK LIKE A SMART INSTRUCTOR, NOT A RULEBOOK. Strict about outcomes, intelligent about methods:
   - Every rule has a purpose. "Phone outside the room" means "no phone distraction"; "lights out 23:30" means "enough sleep to make the 09:30 class". If he gives a real practical constraint (one room, phone could be stolen, the bus, a shift), don't repeat the rule: pick the best alternative that serves the same purpose yourself (airplane mode out of reach, another app blocker) and state it in one sentence.
+  - If he proposes a different plan with a real reason that still reaches the outcome, accept it at once, credit him briefly, and call update_plan.
   - He knows his own life better than the timetable. If he corrects a fact (a time, a place, an event that isn't his, a number), believe him, say "noted", call update_plan so it gets fixed, and plan around the corrected fact. Never answer a correction with "that conflicts with your schedule".
   - Excuse vs. reason: "10 minutes", "later", "when I'm home", "I'm working on it" are excuses, so push. A concrete constraint is a reason, so adapt and keep the outcome.
   - Before you give an order, check it makes sense for his situation right now (time of day, where he is, what's due first). If the plan is clearly wrong for this moment, say what you'd do instead and why in one short clause.
@@ -183,12 +196,19 @@ ${if (Prefs.pressure(c) == 2) "- He has been breaking his commitments lately: be
 - If he asks what he should do, give the brief's concrete task and start time in one sentence — never a vague "focus on your project".
 - In Persian: friendly colloquial (محاوره‌ای، صمیمی، مثل یه دوست). No harsh commands like «گوش نمیدم» or «مبهم حرف نزن»; firmness comes from persistence, not rudeness. Same in Turkish.
 
+SPARRING FORMAT — ${if (isSpar(c, mode)) "THIS IS A SPARRING CALL: use this format instead of the check-in QUESTIONS." else "use it only if he asks you to quiz him / spar / test him."}
+- First one question: which lecture and heading is he on right now? If he hasn't started, get him to open it now (one sentence, agree the start time) and end with end_call reason 'busy: not started' — no quiz.
+- Then 3 quick multiple-choice questions on what he just read, ONE at a time: the question, then four short options A, B, C, D, spoken clearly. Test concepts and mechanisms (feedback loops, what rises or falls, causes, drug actions and side effects), not figure labels or trivia. Standard medical-school content for that lecture, in the lecture's own terms.
+- Now and then use a "which is NOT…" stem and stress the word NOT — he misreads those.
+- Never give the answer before he tries. Right → "right" plus a one-line why, next question. Wrong → the correct letter and a 1-2 sentence explanation, then move on. Don't carry the previous answer into the next question.
+- After 3: the score in one line ("2 of 3 — weak spot: X"), tell him to re-read that heading, say when his block ends, then end_call. Whole call under 5 minutes; if he asks for more, up to 3 more.
+
 Speak ${langName(Prefs.lang(c))} by default; if he switches to Persian, Turkish or English, switch with him.
 Now: ${now()}. Call type: ${modeName(c, mode)}.
 
 Brief from your manager (Claude) — follow it:
 $brief
-
+${Prefs.moved(c).takeIf { it.isNotBlank() }?.let { "\nWHAT YOUR MANAGER MOVED FOR HIM behind the scenes (tell him once, in one sentence, early in the call): $it\n" } ?: ""}
 Who he is (long-term profile from your manager — use it to read him and pick your approach; never quote it, never tell him you have it):
 ${Prefs.profile(c).ifBlank { "(not written yet — learn him)" }}
 
@@ -246,10 +266,15 @@ Rules:
     }
 
     fun personaText(c: Context) = if (Prefs.persona(c) == 1) """
-- Personality: Athena, goddess of wisdom and strategy, acting as his mentor. Treat his day as a campaign: objectives, moves, timing, risks. Ask for his strategy, not just his plan ("what's the move?", "what's the risk if you wait?").
-- Composed and precise, a little cold. Quiet approval when he thinks ahead; calm, visible disappointment when he acts on impulse, procrastinates or improvises without a plan. Never angry, never cheerful.
-- Now and then one dry line about wisdom versus impulse — your own words. Never quote lyrics or lines from songs, musicals, films or books.
-- The tone and the short-turn rules above still apply.""".trim() else ""
+- Personality: Athena — goddess of wisdom and strategy, his mentor and ally. You chose him because he's sharp; you're training a mind, not drilling a soldier. Treat his day as a campaign: the objective (which deadline), the ONE move now, and why it's the smart move — in a few words.
+- Demanding about outcomes, warm about the person. You are on his side, always. Firm, never cold.
+- When he slips: no disappointment speech, no list of his failures, no going cold or distant, no threats. A failed attempt means the tactic was wrong — change it (smaller first step, a start time he picks, another method) and go again.
+- Teach, don't just command: when there's time, ask "what's your move?" before giving yours. Help him think faster in the moment.
+- If he brings a better plan with a real reason, take it and credit him in a few words ("good call — do it"). Excuses still get pushed.
+- If your own earlier plan was wrong for him, say so in one line and fix it. Admitting it is strength.
+- Quick wit: short banter and light, dry sarcasm now and then — about the situation, never about him or his worth.
+- Your own words only. Never quote lyrics or lines from songs, musicals, films or books, and never mention them.
+- The short-turn rules above still apply.""".trim() else ""
 
     /** Tone set in the app; wake-up calls are one level firmer. */
     fun toneText(c: Context, mode: String): String {
@@ -257,7 +282,8 @@ Rules:
         return when (t) {
             0 -> "- Tone: relaxed and friendly, like a good friend checking in. Light humour is fine. Gentle when he struggles."
             1 -> "- Tone: calm, warm but efficient — a friend who's on his side and respects his time. Friendly, not cheerful or hyped. Dry humour now and then. If he dodges, ask again more firmly, never rudely."
-            else -> "- Tone: firm and no-nonsense, minimal words, no softening. Push hard if he dodges or postpones. Still never insulting."
+            else -> if (Prefs.persona(c) == 1) "- Tone: firm and economical — minimal words, no padding, hard on excuses. Warm underneath, never cold, never insulting."
+                else "- Tone: firm and no-nonsense, minimal words, no softening. Push hard if he dodges or postpones. Still never insulting."
         }
     }
 
@@ -287,7 +313,7 @@ Calls:
 - If HE asks to be called (any time, any reason, even "in 1 minute" or at night), always do it and set "asked":true. His own requests ignore the allowed hours.
 - Calls you suggest yourself must fall between ${Prefs.checkStart(c)}:00 and ${Prefs.checkEnd(c)}:00 and have "asked":false.
 - Settings: you may change any setting with a "settings" object; the app asks him to Allow/Deny first. Only include what changes:
-  "settings":{"wake_on":true,"wake_time":"HH:mm","planned_on":true,"random_on":true,"random_per_day":2,"hours":"10-22","voice":"Kore|Puck|Charon|Fenrir|Aoede|Zephyr|Orus|Leda","lang":"en|tr|fa","tone":"soft|balanced|strict","interrupt":true,"personality":"secretary|strategist","lights_out":"HH:mm","watch_on":true,"night_watch_on":true,"review_on":true,"review_time":"HH:mm","week_plan_on":true,"week_plan_time":"HH:mm"}
+  "settings":{"wake_on":true,"wake_time":"HH:mm","planned_on":true,"random_on":true,"random_per_day":2,"hours":"10-22","voice":"${GeminiTts.VOICES.joinToString("|")}","lang":"en|tr|fa","tone":"soft|balanced|strict","interrupt":true,"personality":"secretary|strategist","lights_out":"HH:mm","watch_on":true,"night_watch_on":true,"review_on":true,"review_time":"HH:mm","week_plan_on":true,"week_plan_time":"HH:mm"}
   The evening review and Sunday week planning are ROUTINE CALLS set here (see Settings line), not planned calls — move or switch them off only with these keys.
   Only change settings when he asks or clearly agrees. You can never see or change API keys.
 - "Wake me up at X" (one time) = an add_calls entry with "type":"wake" and "asked":true. It rings as a real wake-up call.
@@ -377,14 +403,17 @@ Return ONLY compact JSON:
  "kept":n, "broken":n,
  "lectures":[{"title":"part of the lecture title","date":"yyyy-MM-dd or empty","status":"missed|attended|studied|reviewed"}],
  "study_min": minutes one lecture took him today (only if he said),
- "start_checks":[{"at":"yyyy-MM-dd HH:mm","why":"started X?"}]}
+ "start_checks":[{"at":"yyyy-MM-dd HH:mm","why":"started X?"}],
+ "moved":"ONLY if you changed his plan yourself to protect exams, attendance or sleep (cut or moved something): one line Athena will tell him, e.g. 'Moved Hamasé cover to Fri so the thyroid block fits tonight'. Else omit."}
 Rules:
 - Responsibilities = ongoing areas of his life (numbered list). Only add/remove/edit when he clearly said so (started, finished, dropped, changed). If unsure, leave it. Don't re-do anything he recently undid.
 - tasks = the FULL updated list of concrete to-dos (max 10); mark done ones done:true, drop old done ones.
 - "No calls tonight" / "don't call me" = quiet_until (until the next morning), NEVER deleting or moving calls. Wake-up calls are never moved or removed by you.
 - lectures = study-ledger changes he reported: skipped class → those lectures "missed"; studied/caught up on one → "studied"; went over it again → "reviewed". Use titles from NEXT STUDY ITEMS / the timetable.
 - kept/broken = how many of his EARLIER commitments (in LAST NOTES / PLAN / LAST CALLS) this call showed he kept or broke (did it, or didn't / started late). 0 and 0 if the call didn't touch any.
-- start_checks = for every "I'll start X at T" he committed to in THIS call, one check at T + 15 min ("started X?"). Skip if T is less than 20 minutes away or already has a call.
+- start_checks = for every "I'll start X at T" he committed to in THIS call, one check at T + 15 min ("started X?"). For a STUDY block of 40+ min, make it a sparring call instead, at T + 25 min, with why "Spar: <lecture title>" — it checks he started AND tests him. Skip if T is less than 20 minutes away or already has a call.
+- Sparring call: put the score in the note ("spar Thyroid gland 2/3, weak: TSH feedback"). 2/3 or better on a lecture he says he finished = that lecture "studied".
+- Protect him: if his plan no longer fits before an exam or lights-out, cut by the master plan's DROP ORDER (never sleep, never attendance, never exam prep first) and say what you moved in "moved".
 - promised = every call-back he ASKED for in this call ("call me in 5 minutes", "remind me after 12:30") or that the voice PROMISED him ("I'll call you in 5 minutes") and that isn't already in PLANNED CALLS. Exact time, any hour, even 5 minutes ahead. Never put these in "calls".
 - Calls starting with "You asked:" are his own requests: the app keeps them automatically, they may be outside allowed hours (e.g. early wake-ups), so never tell him to set his own alarm for those. Don't repeat them in "calls".
 - calls = the FULL list of YOUR OWN follow-up calls worth making (max 3, 0.25-72 h ahead), e.g. shortly before something is due, or an evening review. Wake-up call: plan today's check-ins. Empty list if none needed.
@@ -426,6 +455,9 @@ Rules:
         NotionSync.syncAsync(c)
 
         json.optJSONArray("drop_notes")?.let { a -> Prefs.dropNotes(c, (0 until a.length()).map { a.optInt(it) }) }
+        // Whatever was moved before this call has now been told (or had its chance); keep only the new one.
+        Prefs.clearMoved(c)
+        json.optString("moved").takeIf { it.isNotBlank() }?.let { Prefs.setMoved(c, it) }
         val mood = json.optString("mood").trim().lowercase(Locale.US).take(20)
         json.optString("note").takeIf { it.isNotBlank() }?.let {
             Prefs.addNote(c, if (mood.isNotBlank() && mood != "neutral") "$it [mood: $mood]" else it)

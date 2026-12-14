@@ -454,6 +454,10 @@ class LiveCallActivity : Activity() {
                                 "He called you and hasn't said goodbye. Keep talking with him; end only after he says bye or asks you to hang up."))
                         } else if (mode != Scheduler.MODE_WAKE && mode != Scheduler.MODE_CALL && !busy && userTurns < 4 && elapsed < 150_000L) {
                             sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
+                                if (Manager.isSpar(this@LiveCallActivity, mode))
+                                    "Too early: finish the sparring format (his heading, then the questions one at a time, then the score). " +
+                                    "If he hasn't started his block or clearly wants to go, call end_call again with reason 'busy'."
+                                else
                                 "Too early. You haven't covered enough: ask whether anything changed or is new today/this week, " +
                                 "and follow up on any vague answer. If he clearly wants to go or is busy, call end_call again with reason 'busy'."))
                         } else if (mode == Scheduler.MODE_WAKE && (userTurns < 3 || elapsed < 60_000L)) {

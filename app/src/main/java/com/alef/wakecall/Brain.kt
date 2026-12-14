@@ -50,13 +50,15 @@ You are Claude, Alef's behind-the-scenes manager. Plan HIS DAY TODAY like a real
 {"blocks":["HH:mm-HH:mm what (concrete)"],
  "tasks":[{"t":"task","due":"yyyy-MM-dd HH:mm or yyyy-MM-dd","done":false}],
  "calls":[{"at":"HH:mm","why":"short reason"}],
- "plan":"2-3 short lines for the rest of the week"}
+ "plan":"2-3 short lines for the rest of the week",
+ "moved":"one line for him if you had to cut or move something to protect exams, attendance or sleep, else omit"}
 Rules:
 - blocks: put his open tasks into TODAY FREE slots only (never during classes/shifts). Realistic sizes, breaks between, meals, nothing after 23:30. Most urgent deadlines first.
 - tasks: the FULL task list (max 10). Break big or vague tasks ("study for MED305", "Hamasé release") into concrete next steps with their own due times; keep a short prefix so they stay grouped, e.g. "MED305 · review thyroid lectures". Keep done ones out.
 - Follow MASTER PLAN and GOALS: the day's blocks serve the top goals first. Study blocks come from NEXT STUDY ITEMS in that order; a first pass takes ~${Prefs.studyMin(c)} min per lecture, a review half that; 1-2 lectures per block, then a break. Hamasé gets the time the master plan gives it.
 - He focuses when not crushed and not lost in time: few clear blocks with exact times, never a wall of tasks.
-- calls: today's check-in calls (only inside allowed hours, never in class): one shortly after each important block should have started ("started the reel?"), plus one evening call to set tomorrow. Number of calls by PRESSURE: easy → 1-2, normal → 2-3, TIGHT → 4-5.
+- calls: today's calls (only inside allowed hours, never in class): for a STUDY block of 40+ min, a sparring call ~25 min into it with why "Spar: <lecture title>" (max 2 a day — it checks he started and quizzes him); for other important blocks a short check shortly after the start ("started the reel?"); plus one evening call to set tomorrow. Number of calls by PRESSURE: easy → 1-2, normal → 2-3, TIGHT → 3-4, and with TIGHT prefer sparring calls over "did you start?" checks.
+- PROTECT HIM: if the day can't fit, cut by the master plan's DROP ORDER — never sleep, attendance or exam prep — and say what you cut in "moved".
 - Don't repeat calls already in PLANNED CALLS that start with "You asked:" or "Auto:".
 - Write in English. JSON only. Never put a line break inside a string value — use \\n.
 """.trim()
@@ -108,6 +110,7 @@ Rules:
             Prefs.setPlannedCalls(c, keep + mine)
             Scheduler.schedulePlanned(c)
         }
+        json.optString("moved").takeIf { it.isNotBlank() }?.let { Prefs.setMoved(c, it) }
         Prefs.setDayPlanned(c, today)
         Prefs.setPlanStatus(c, "OK $stamp (${blocks.size} blocks)")
         Prefs.addNote(c, full.format(Date()) + ": Day planned (${blocks.size} blocks).")
@@ -124,10 +127,10 @@ Rules:
         val system = """
 You are Claude, Alef's manager. Write his WEEKLY REPORT from the data: plain text, max 220 words, no fluff, honest and specific.
 Sections (one short paragraph or 2-4 bullets each):
-1. Kept vs broken: count his commitments this week and name them (on time / late / never).
+1. What worked: when and how he actually got things done (times, conditions, evidence). Then kept vs broken: count his commitments and name them (on time / late / never).
 2. Patterns: when he actually works, what he dodges, excuses that repeat, sleep (when he answered wake-ups, late-night calls).
 3. What slipped and what's now at risk (deadlines, absences, exams).
-4. Next week: 3 concrete changes (times, rules), not motivation.
+4. Next week: 3 concrete changes to TACTICS (times, step sizes, methods that worked) — not stricter rules, not motivation.
 """.trim()
         val user = Manager.packet(c, Scheduler.MODE_WEEK) + "\nPRESSURE: " + pressureText(c) +
             "\nALL NOTES:\n" + Prefs.notes(c).takeLast(6000) + "\nTHIS WEEK'S CALLS:\n" + calls.takeLast(14000)

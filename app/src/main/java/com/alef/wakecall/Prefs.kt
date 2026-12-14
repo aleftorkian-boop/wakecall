@@ -244,6 +244,19 @@ object Prefs {
         val lines = (notes(c).lines().filter { it.isNotBlank() } + note.replace("\n", " ")).takeLast(40)
         p(c).edit().putString("notes", lines.joinToString("\n")).apply()
     }
+    /** One line the manager wants Athena to tell him: what it moved/cut for him to protect exams and sleep. */
+    fun moved(c: Context): String {
+        val at = p(c).getLong("movedAt", 0L)
+        return if (System.currentTimeMillis() - at < 18 * 3_600_000L) p(c).getString("moved", "") ?: "" else ""
+    }
+    fun setMoved(c: Context, v: String) = p(c).edit().putString("moved", v.trim().take(200)).putLong("movedAt", System.currentTimeMillis()).apply()
+    fun clearMoved(c: Context) = p(c).edit().putString("moved", "").apply()
+    /** v11: the mentor persona becomes the default once (he can still switch back in settings). */
+    fun migrateV11(c: Context) {
+        if (flag(c, "athenaV11")) return
+        setPersona(c, 1)
+        setFlag(c, "athenaV11")
+    }
     fun setNotesRaw(c: Context, v: String) = p(c).edit().putString("notes", v).apply()
     fun flag(c: Context, k: String) = p(c).getBoolean("flag_$k", false)
     fun setFlag(c: Context, k: String) = p(c).edit().putBoolean("flag_$k", true).apply()

@@ -20,7 +20,17 @@ import kotlin.math.min
  * so we rotate through every TTS model the key can use and fall back to the phone voice when all are used up.
  */
 object GeminiTts {
-    val VOICES = listOf("Kore", "Puck", "Charon", "Fenrir", "Aoede", "Zephyr", "Orus", "Leda")
+    /** Voices the Live API and the TTS models accept, with Google's one-word character. */
+    val TRAITS = linkedMapOf(
+        "Kore" to "firm", "Gacrux" to "mature", "Despina" to "smooth", "Sulafat" to "warm", "Erinome" to "clear",
+        "Pulcherrima" to "forward", "Vindemiatrix" to "gentle", "Aoede" to "breezy", "Leda" to "youthful",
+        "Autonoe" to "bright", "Callirrhoe" to "easy-going", "Laomedeia" to "upbeat", "Achernar" to "soft",
+        "Zephyr" to "bright", "Puck" to "upbeat", "Charon" to "informative", "Fenrir" to "excitable", "Orus" to "firm",
+        "Enceladus" to "breathy", "Iapetus" to "clear", "Umbriel" to "easy-going", "Algieba" to "smooth",
+        "Algenib" to "gravelly", "Rasalgethi" to "informative", "Alnilam" to "firm", "Schedar" to "even",
+        "Achird" to "friendly", "Zubenelgenubi" to "casual", "Sadachbia" to "lively", "Sadaltager" to "knowledgeable",
+    )
+    val VOICES = TRAITS.keys.toList()
 
     class Audio(val pcm: ByteArray, val rate: Int)
 

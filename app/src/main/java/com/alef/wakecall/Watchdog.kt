@@ -197,6 +197,7 @@ object Watchdog {
     fun tick(c: Context) {
         try {
             scrubNotes(c)
+            Prefs.migrateV11(c)
             val why = try { check(c) } catch (e: Exception) { "error: ${e.message?.take(60)}" }
             Prefs.setWatchLog(c, hm.format(Date()) + " " + why)
         } finally { schedule(c) }
