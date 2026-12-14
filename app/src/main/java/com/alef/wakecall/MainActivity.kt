@@ -804,9 +804,11 @@ class MainActivity : Activity() {
 
     private fun showNotes() {
         AlertDialog.Builder(this).setTitle("Notes from calls")
-            .setMessage(Prefs.notes(this).ifBlank { "Nothing yet. Athena saves one line after each call." })
+            .setMessage("WHAT ATHENA KNOWS ABOUT YOU\n" + Prefs.profile(this).ifBlank { "(not written yet — after a few calls)" } +
+                "\n\nNOTES\n" + Prefs.notes(this).ifBlank { "Nothing yet. Athena saves one line after each call." })
             .setPositiveButton("Close", null)
-            .setNegativeButton("Clear all") { _, _ -> Prefs.clearNotes(this); render() }
+            .setNeutralButton("Reset profile") { _, _ -> Prefs.clearProfile(this); render() }
+            .setNegativeButton("Clear notes") { _, _ -> Prefs.clearNotes(this); render() }
             .show()
     }
 

@@ -15,7 +15,25 @@ object Claude {
     const val STOP_TAG = "[STOP:"
 
     /** Blocking call — run off the main thread. Returns reply text, or a string starting with [ERROR]. */
+    /**
+     * The 5.5 models think by default, and thinking eats max_tokens, so short limits ended before any text.
+     * Haiku 5.5: thinking off. Sonnet 5.5 can't turn it off; "between_tools" skips up-front thinking.
+     */
+    private fun thinkingOff(model: String): JSONObject? = when {
+        model.startsWith("claude-haiku-5") -> JSONObject().put("type", "disabled")
+        model.startsWith("claude-sonnet-5-5") -> JSONObject().put("type", "between_tools")
+        else -> null
+    }
+
     fun chat(c: Context, system: String, msgs: List<Pair<String, String>>, maxTokens: Int, model: String = MODEL): String {
+        val r = send(c, system, msgs, maxTokens, model, thinkingOff(model))
+        // If the API ever rejects the thinking setting, retry once without it and with room to think.
+        return if (r.startsWith("[ERROR] HTTP 400") && r.contains("thinking", ignoreCase = true))
+            send(c, system, msgs, maxOf(maxTokens * 3, 3000), model, null)
+        else r
+    }
+
+    private fun send(c: Context, system: String, msgs: List<Pair<String, String>>, maxTokens: Int, model: String, thinking: JSONObject?): String {
         val key = Prefs.apiKey(c)
         if (key.isBlank()) return "[ERROR] No API key set. Open WakeCall and paste your key."
         return try {
@@ -26,6 +44,7 @@ object Claude {
                 .put("max_tokens", maxTokens)
                 .put("system", system)
                 .put("messages", messages)
+            if (thinking != null) body.put("thinking", thinking)
             val conn = URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection
             conn.requestMethod = "POST"
             conn.doOutput = true

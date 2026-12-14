@@ -130,11 +130,53 @@ Sections (one short paragraph or 2-4 bullets each):
 4. Next week: 3 concrete changes (times, rules), not motivation.
 """.trim()
         val user = Manager.packet(c, Scheduler.MODE_WEEK) + "\nPRESSURE: " + pressureText(c) +
-            "\nALL NOTES:\n" + Prefs.notes(c).takeLast(3000) + "\nTHIS WEEK'S CALLS:\n" + calls.takeLast(14000)
+            "\nALL NOTES:\n" + Prefs.notes(c).takeLast(6000) + "\nTHIS WEEK'S CALLS:\n" + calls.takeLast(14000)
         val r = Claude.chat(c, system, listOf("user" to user), 900, Claude.SMART)
             .let { if (it.startsWith("[ERROR]")) Claude.chat(c, system, listOf("user" to user.takeLast(9000)), 900) else it }
         if (r.startsWith("[ERROR]")) return
         Prefs.setWeekReport(c, SimpleDateFormat("EEE d MMM", Locale.US).format(Date()) + "\n" + r.trim())
+        updateProfileIfDue(c, force = true)
         NotionSync.syncAsync(c)
+    }
+
+    /**
+     * Long-term picture of him, for the voice and the manager: rewritten by Sonnet when missing,
+     * older than 7 days, or forced by the weekly report. Blocking — run off the main thread.
+     */
+    fun updateProfileIfDue(c: Context, force: Boolean = false) {
+        if (Prefs.apiKey(c).isBlank()) return
+        val age = System.currentTimeMillis() - Prefs.profileAt(c)
+        if (!force && Prefs.profile(c).isNotBlank() && age < 7 * 86_400_000L) return
+        val log = Prefs.callLog(c)
+        if (log.length() < 3 && !force) return  // not enough to go on yet
+        val weekAgo = System.currentTimeMillis() - 7 * 86_400_000L
+        val calls = (0 until log.length()).map { log.getJSONObject(it) }.filter { it.optLong("t") > weekAgo }
+            .joinToString("\n") { "--- ${full.format(Date(it.optLong("t")))} (${it.optString("mode")}):\n" + it.optString("text").takeLast(500) }
+        val system = """
+You are Claude, Alef's manager. Rewrite the LONG-TERM PROFILE the voice agent reads before every call, so it treats him like someone who knows him, not a script.
+Plain text, max 170 words, 6-9 short lines, each starting with a label:
+- Right now: what dominates his life these weeks (exams, deadlines, projects) and his current load/stress.
+- Works best when: conditions, times of day, kinds of push that actually got him moving (cite what happened).
+- Dodges: what he avoids and the excuses that repeat.
+- Responds badly to: approaches that made him shut down, get irritated or hang up.
+- Mood lately: the pattern from the [mood: ...] tags, and when it dips.
+- Sleep/energy: when he answers wake-ups, late nights.
+- Cares about: what he brings up on his own (music, ideas, people) — things worth asking about.
+- Be careful with: anything personal he's been going through, as one neutral line, no details.
+Rules: only what the data shows — no guesses, no diagnoses, no labels for his personality. Keep what's in the OLD PROFILE that's still true; drop what's outdated. Written for the voice, in English, no markdown.
+""".trim()
+        val user = "OLD PROFILE:\n" + Prefs.profile(c).ifBlank { "(none)" } +
+            "\n\nWEEKLY REPORT:\n" + Prefs.weekReport(c).ifBlank { "(none)" } +
+            "\n\nPRESSURE: " + pressureText(c) +
+            "\n\nNOTES (oldest first):\n" + Prefs.notes(c).takeLast(6000) +
+            "\n\nGOALS:\n" + Study.goalsText(c) +
+            "\n\nTHIS WEEK'S CALLS:\n" + calls.takeLast(10000)
+        var r = Claude.chat(c, system, listOf("user" to user), 1000, Claude.SMART)
+        if (r.startsWith("[ERROR]")) r = Claude.chat(c, system, listOf("user" to user.takeLast(8000)), 1000)
+        var text = r.substringBefore(Claude.STOP_TAG).trim()
+        // Cut off mid-line? Keep only the complete lines.
+        if (r.contains(Claude.STOP_TAG) && text.contains("\n")) text = text.substringBeforeLast("\n").trim()
+        if (r.startsWith("[ERROR]") || text.length < 40) return
+        Prefs.setProfile(c, text)
     }
 }

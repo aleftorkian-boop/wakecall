@@ -241,7 +241,7 @@ object Prefs {
 
     fun notes(c: Context) = p(c).getString("notes", "") ?: ""
     fun addNote(c: Context, note: String) {
-        val lines = (notes(c).lines().filter { it.isNotBlank() } + note.replace("\n", " ")).takeLast(15)
+        val lines = (notes(c).lines().filter { it.isNotBlank() } + note.replace("\n", " ")).takeLast(40)
         p(c).edit().putString("notes", lines.joinToString("\n")).apply()
     }
     /** Remove notes by 1-based number. */
@@ -253,6 +253,13 @@ object Prefs {
     fun quietUntil(c: Context) = p(c).getLong("quietUntil", 0L)
     fun setQuietUntil(c: Context, t: Long) = p(c).edit().putLong("quietUntil", t).apply()
     fun clearNotes(c: Context) = p(c).edit().putString("notes", "").apply()
+
+    // ---- long-term profile of him (rewritten weekly by Sonnet) ----
+    fun profile(c: Context) = p(c).getString("profile", "") ?: ""
+    fun profileAt(c: Context) = p(c).getLong("profileAt", 0L)
+    fun setProfile(c: Context, v: String) = p(c).edit().putString("profile", v.trim().take(1500))
+        .putLong("profileAt", System.currentTimeMillis()).apply()
+    fun clearProfile(c: Context) = p(c).edit().putString("profile", "").putLong("profileAt", 0L).apply()
 
     // ---- watchdog (surprise calls) ----
     fun watchOn(c: Context) = p(c).getBoolean("watchOn", true)
