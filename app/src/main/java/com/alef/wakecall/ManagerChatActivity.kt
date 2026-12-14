@@ -30,22 +30,27 @@ class ManagerChatActivity : Activity() {
     private lateinit var input: EditText
     private var busy = false
 
-    private val bg = Color.parseColor("#0E1013")
-    private val fg = Color.parseColor("#F1F3F4")
-    private val sub = Color.parseColor("#9AA0A6")
+    private val bg = Color.parseColor("#0C0D16")
+    private val fg = Color.parseColor("#F1F0F8")
+    private val sub = Color.parseColor("#9C9BB5")
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun rounded(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = bg
+        window.statusBarColor = Color.parseColor("#1C1842")
         window.navigationBarColor = bg
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bg)
+            background = android.graphics.drawable.LayerDrawable(arrayOf(
+                android.graphics.drawable.ColorDrawable(bg),
+                GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(Color.parseColor("#1C1842"), Color.parseColor("#13122E"), bg)))).apply {
+                setLayerGravity(1, Gravity.TOP or Gravity.FILL_HORIZONTAL); setLayerHeight(1, dp(420))
+            }
             setPadding(dp(14), dp(24), dp(14), dp(14))
         }
         root.addView(LinearLayout(this).apply {
@@ -55,13 +60,20 @@ class ManagerChatActivity : Activity() {
                 text = "‹"; textSize = 30f; setTextColor(sub); setPadding(dp(4), 0, dp(14), 0)
                 setOnClickListener { finish() }
             })
+            addView(android.widget.ImageView(this@ManagerChatActivity).apply {
+                setImageResource(R.drawable.athena_owl)
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#1F1D3A")) }
+                clipToOutline = true
+                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12) })
             addView(LinearLayout(this@ManagerChatActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(this@ManagerChatActivity).apply {
                     text = "Athena"; textSize = 22f; setTextColor(fg); typeface = android.graphics.Typeface.DEFAULT_BOLD
                 })
                 addView(TextView(this@ManagerChatActivity).apply {
-                    text = "Planning chat · sees your list, tasks, plan and calls"; textSize = 12f; setTextColor(sub)
+                    text = "Sees your tasks, plan and calls"; textSize = 12f; setTextColor(Color.parseColor("#CDBB8E"))
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(TextView(this@ManagerChatActivity).apply {
@@ -78,18 +90,19 @@ class ManagerChatActivity : Activity() {
 
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
         input = EditText(this).apply {
-            hint = "Message the manager…"
+            hint = "Message Athena…"
             setHintTextColor(sub); setTextColor(fg); textSize = 16f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             maxLines = 5
-            background = rounded(Color.parseColor("#181B20"), 22)
+            background = rounded(Color.parseColor("#161728"), 22).apply { setStroke(dp(1), Color.parseColor("#25263B")) }
             setPadding(dp(16), dp(12), dp(16), dp(12))
             imeOptions = EditorInfo.IME_ACTION_SEND
         }
         bar.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(TextView(this).apply {
             text = "➤"; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#2E9D5B")) }
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#9183FF"), Color.parseColor("#5B4BDB"))).apply { shape = GradientDrawable.OVAL }
             setOnClickListener { send() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8) })
         root.addView(bar)
@@ -124,7 +137,9 @@ class ManagerChatActivity : Activity() {
             setTextColor(if (me) Color.WHITE else fg)
             setLineSpacing(0f, 1.15f)
             setTextIsSelectable(true)
-            background = rounded(Color.parseColor(if (me) "#2E9D5B" else "#1E2229"), 18)
+            background = if (me) GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(Color.parseColor("#5E50D8"), Color.parseColor("#3F338F"))).apply { cornerRadius = dp(18).toFloat() }
+                else rounded(Color.parseColor("#1B1C31"), 18).apply { setStroke(dp(1), Color.parseColor("#25263B")) }
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -162,7 +177,7 @@ class ManagerChatActivity : Activity() {
 
     private fun note(text: String) {
         list.addView(TextView(this).apply {
-            this.text = text; textSize = 12.5f; setTextColor(Color.parseColor("#7FD1B9"))
+            this.text = text; textSize = 12.5f; setTextColor(Color.parseColor("#E8C07A"))
             setPadding(dp(8), dp(4), dp(8), dp(4))
         })
     }

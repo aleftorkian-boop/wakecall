@@ -57,11 +57,14 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(26), dp(18), dp(28))
         }
-        scroll = ScrollView(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#1C1842"), Color.parseColor("#11112A"), bg, bg))
-            addView(content)
+        content.background = android.graphics.drawable.LayerDrawable(arrayOf(
+            android.graphics.drawable.ColorDrawable(bg),
+            GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#1C1842"), Color.parseColor("#13122E"), bg)))).apply {
+            setLayerGravity(1, Gravity.TOP or Gravity.FILL_HORIZONTAL); setLayerHeight(1, dp(760))
         }
+        content.minimumHeight = resources.displayMetrics.heightPixels
+        scroll = ScrollView(this).apply { setBackgroundColor(bg); isFillViewport = true; addView(content) }
         tabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(tabBg)
@@ -357,7 +360,15 @@ class MainActivity : Activity() {
         val nowMin = java.util.Calendar.getInstance().let { it.get(java.util.Calendar.HOUR_OF_DAY) * 60 + it.get(java.util.Calendar.MINUTE) }
         val blocks = try { if (Watchdog.planFresh(this)) Watchdog.todayBlocks(this) else emptyList() } catch (_: Exception) { emptyList() }
         val cur = blocks.firstOrNull { nowMin >= it.first && nowMin < it.second }
-        val nxt = blocks.filter { it.first > nowMin }.minByOrNull { it.first }
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val timedTask = try {
+            val a = org.json.JSONArray(Prefs.tasks(this))
+            (0 until a.length()).map { a.getJSONObject(it) }
+                .filter { it.optString("status") != "done" && it.optString("due").startsWith(today) && it.optString("due").length >= 16 }
+                .map { Triple(it.optString("due").substring(11, 13).toInt() * 60 + it.optString("due").substring(14, 16).toInt(), -1, it.optString("task")) }
+                .filter { it.first > nowMin }.minByOrNull { it.first }
+        } catch (_: Exception) { null }
+        val nxt = listOfNotNull(blocks.filter { it.first > nowMin }.minByOrNull { it.first }, timedTask).minByOrNull { it.first }
         var progress: Float? = null
         val (label, title) = when {
             cur != null -> {
@@ -422,35 +433,34 @@ class MainActivity : Activity() {
         val okGreen = Color.parseColor("#5FD49A")
         Regex("""(\S+): ([\d.]+) of ([\d.]+) h used, (-?[\d.]+) h left""").findAll(Report.absencesText(this).lines().first()).forEach { m ->
             val left = m.groupValues[4].toDoubleOrNull() ?: return@forEach
-            chips.add("${m.groupValues[1]} · ${m.groupValues[4]} h left" to (if (left <= 1.0) red else if (left <= 3.0) amber else okGreen))
+            chips.add("${m.groupValues[1]} · ${m.groupValues[4].removeSuffix(".0")} h left" to (if (left <= 1.0) red else if (left <= 3.0) amber else okGreen))
         }
         try {
             val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             Schedule.datedLines(this).filter { it.contains("exam", ignoreCase = true) && it.take(10) >= today }.minOrNull()?.let { e ->
                 val days = ((SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(e.take(10))!!.time - SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(today)!!.time) / 86_400_000L).toInt()
-                chips.add((if (days == 0) "Exam today" else "Exam in $days d") to (if (days <= 7) amber else Color.parseColor("#B9B2F5")))
+                chips.add((if (days == 0) "Exam today" else "Exam · $days d") to (if (days <= 7) amber else Color.parseColor("#B9B2F5")))
             }
         } catch (_: Exception) { }
         Regex("""kept (\d+) of last (\d+)""").find(Brain.pressureText(this))?.let { m ->
             chips.add("Kept ${m.groupValues[1]}/${m.groupValues[2]}" to (if (Prefs.pressure(this) == 2) red else if (Prefs.pressure(this) == 0) okGreen else sub))
         }
         if (chips.isEmpty()) return null
-        return android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                chips.forEach { (t, c) ->
-                    addView(LinearLayout(this@MainActivity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding(dp(12), dp(7), dp(14), dp(7))
-                        background = rounded(Color.parseColor("#1B1C31"), 16).apply { setStroke(dp(1), line) }
-                        addView(View(this@MainActivity).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c) } },
-                            LinearLayout.LayoutParams(dp(7), dp(7)).apply { rightMargin = dp(8) })
-                        addView(text(t, 13f, fg))
-                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
-                }
-            })
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            chips.take(3).forEachIndexed { i, (t, c) ->
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    background = rounded(Color.parseColor("#1B1C31"), 16).apply { setStroke(dp(1), line) }
+                    addView(View(this@MainActivity).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c) } },
+                        LinearLayout.LayoutParams(dp(7), dp(7)).apply { rightMargin = dp(6) })
+                    addView(text(t, 12.5f, fg).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (i > 0) leftMargin = dp(4); if (i < chips.size - 1) rightMargin = dp(4)
+                })
+            }
         }
     }
 
@@ -507,8 +517,10 @@ class MainActivity : Activity() {
 
     private fun renderLife() {
         pageTitle("Life", "What Athena knows and keeps track of")
-        cardOf(section("Goals"), note(Study.goalsText(this)),
-            note("Master plan:\n" + Prefs.masterPlan(this).ifBlank { "(Claude chat writes it via Notion)" }))
+        cardOf(section("Goals"), note(Study.goalsText(this)))
+        val mp = Prefs.masterPlan(this).lines().filter { it.isNotBlank() }
+        cardOf(section("Master plan", if (mp.size > 3) (if (planOpen) "Less" else "All ›") else null) { planOpen = !planOpen; render() },
+            note(if (mp.isEmpty()) "(Claude chat writes it via Notion)" else if (planOpen || mp.size <= 3) mp.joinToString("\n") else mp.take(3).joinToString("\n") + " …"))
         cardOf(section("Study", "Lectures ›") { showLectures() }, note(Study.summary(this)),
             note("Next:\n" + Study.nextText(this, 4)))
         val (nowLine, _) = Schedule.todaySummary(this)

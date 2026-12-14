@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Night-violet theme: dialogs, switches, cursors and ripples pick up Athena's colours. -->
+    <style name="Athena" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#9B8CFF</item>
+        <item name="android:colorPrimary">#1C1842</item>
+        <item name="android:colorPrimaryDark">#1C1842</item>
+        <item name="android:colorControlActivated">#9B8CFF</item>
+        <item name="android:colorBackground">#0C0D16</item>
+        <item name="android:windowBackground">@color/athena_bg</item>
+        <item name="android:alertDialogTheme">@style/AthenaDialog</item>
+    </style>
+    <style name="AthenaDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#B9B2F5</item>
+        <item name="android:colorBackground">#1B1C31</item>
+        <item name="android:textColorPrimary">#F1F0F8</item>
+        <item name="android:textColorSecondary">#C9C7DE</item>
+    </style>
+</resources>

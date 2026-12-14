@@ -83,14 +83,14 @@ class RingActivity : Activity() {
         fun circle(color: Int) = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(color)
         }
-        window.statusBarColor = Color.parseColor("#1C2230")
+        window.statusBarColor = Color.parseColor("#241D55")
         window.navigationBarColor = Color.parseColor("#0B0D11")
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#1C2230"), Color.parseColor("#0B0D11")))
+                intArrayOf(Color.parseColor("#241D55"), Color.parseColor("#13122E"), Color.parseColor("#0C0D16")))
             setPadding(dp(24), dp(72), dp(24), dp(56))
         }
         root.addView(TextView(this).apply {

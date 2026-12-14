@@ -152,14 +152,15 @@ class LiveCallActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#1C2230"), Color.parseColor("#0B0D11")))
+                intArrayOf(Color.parseColor("#241D55"), Color.parseColor("#13122E"), Color.parseColor("#0C0D16")))
             setPadding(dp(24), dp(56), dp(24), dp(36))
         }
-        window.statusBarColor = Color.parseColor("#1C2230")
-        window.navigationBarColor = Color.parseColor("#0B0D11")
+        window.statusBarColor = Color.parseColor("#241D55")
+        window.navigationBarColor = Color.parseColor("#0C0D16")
 
         root.addView(TextView(this).apply {
-            text = "Athena"; textSize = 34f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            text = "ATHENA"; textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            letterSpacing = 0.25f; typeface = android.graphics.Typeface.DEFAULT_BOLD
             if (mode == Scheduler.MODE_WAKE) EscapeHatch.attach(this) { endReason = "you held Athena to escape"; hangUp(normal = false) }
         })
         timerView = TextView(this).apply {
@@ -168,12 +169,12 @@ class LiveCallActivity : Activity() {
                 Scheduler.MODE_CALL -> "Calling…"
                 else -> "Check-in"
             }
-            textSize = 16f; setTextColor(Color.parseColor("#AAB0B8")); gravity = Gravity.CENTER
+            textSize = 16f; setTextColor(Color.parseColor("#B9B2F5")); gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, 0)
         }
         root.addView(timerView)
         status = TextView(this).apply {
-            textSize = 13f; setTextColor(Color.parseColor("#7FD1B9")); gravity = Gravity.CENTER
+            textSize = 13f; setTextColor(Color.parseColor("#E8C07A")); gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, 0)
         }
         root.addView(status)
@@ -182,13 +183,36 @@ class LiveCallActivity : Activity() {
 
         // Middle: avatar, or live captions when turned on. Tap = interrupt.
         val middle = android.widget.FrameLayout(this)
-        val avatar = TextView(this).apply {
-            text = "C"; textSize = 54f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            background = circle(Color.parseColor("#5B6CF0"))
-            setOnClickListener { tapInterrupt() }
+        // Owl with a slow breathing halo; tap = interrupt.
+        val avatar = android.widget.FrameLayout(this).apply { setOnClickListener { tapInterrupt() } }
+        val halo = android.view.View(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = dp(110).toFloat()
+                colors = intArrayOf(Color.parseColor("#889B8CFF"), Color.parseColor("#229B8CFF"), Color.TRANSPARENT)
+            }
         }
-        middle.addView(avatar, android.widget.FrameLayout.LayoutParams(dp(132), dp(132), Gravity.CENTER))
+        avatar.addView(halo, android.widget.FrameLayout.LayoutParams(dp(220), dp(220), Gravity.CENTER))
+        avatar.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.athena_owl)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            background = circle(Color.parseColor("#1F1D3A"))
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }, android.widget.FrameLayout.LayoutParams(dp(150), dp(150), Gravity.CENTER))
+        val breathe = android.animation.ObjectAnimator.ofPropertyValuesHolder(halo,
+            android.animation.PropertyValuesHolder.ofFloat(android.view.View.ALPHA, 0.4f, 1f),
+            android.animation.PropertyValuesHolder.ofFloat(android.view.View.SCALE_X, 0.88f, 1.08f),
+            android.animation.PropertyValuesHolder.ofFloat(android.view.View.SCALE_Y, 0.88f, 1.08f)).apply {
+            duration = 2400L; repeatCount = android.animation.ValueAnimator.INFINITE
+            repeatMode = android.animation.ValueAnimator.REVERSE
+        }
+        avatar.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) { breathe.start() }
+            override fun onViewDetachedFromWindow(v: android.view.View) { breathe.cancel() }
+        })
+        middle.addView(avatar, android.widget.FrameLayout.LayoutParams(dp(230), dp(230), Gravity.CENTER))
         log = TextView(this).apply { setTextColor(Color.parseColor("#E8EAED")); textSize = 16f; setLineSpacing(0f, 1.2f) }
         scroll = ScrollView(this).apply {
             addView(log); visibility = android.view.View.GONE
