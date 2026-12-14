@@ -31,11 +31,13 @@ import java.util.Locale
 
 class MainActivity : Activity() {
 
-    private val bg = Color.parseColor("#0E1013")
-    private val card = Color.parseColor("#181B20")
-    private val line = Color.parseColor("#262A31")
-    private val fg = Color.parseColor("#F1F3F4")
-    private val sub = Color.parseColor("#9AA0A6")
+    private val bg = Color.parseColor("#0C0D16")
+    private val card = Color.parseColor("#161728")
+    private val line = Color.parseColor("#25263B")
+    private val fg = Color.parseColor("#F1F0F8")
+    private val sub = Color.parseColor("#9C9BB5")
+    private val gold = Color.parseColor("#E8C07A")
+    private val tabBg = Color.parseColor("#10111C")
     private val green = Color.parseColor("#2E9D5B")
     private val amber = Color.parseColor("#F2B84B")
     private val accent = Color.parseColor("#9B8CFF")
@@ -55,13 +57,18 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(26), dp(18), dp(28))
         }
-        scroll = ScrollView(this).apply { setBackgroundColor(bg); addView(content) }
+        scroll = ScrollView(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#1C1842"), Color.parseColor("#11112A"), bg, bg))
+            addView(content)
+        }
         tabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#12151A"))
+            setBackgroundColor(tabBg)
             setPadding(0, dp(4), 0, dp(8))
         }
-        window.navigationBarColor = Color.parseColor("#12151A")
+        window.navigationBarColor = tabBg
+        window.statusBarColor = Color.parseColor("#1C1842")
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
@@ -95,8 +102,25 @@ class MainActivity : Activity() {
         if (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) >= 9 &&
             Prefs.dayPlanned(app) != SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
             Thread { Brain.planDayIfNeeded(app); runOnUiThread { render() } }.start()
+        animateIn = true
         render()
+        ticker.removeCallbacks(tick); ticker.postDelayed(tick, 60_000L)
     }
+
+    override fun onPause() {
+        ticker.removeCallbacks(tick)
+        super.onPause()
+    }
+
+    /** Keeps "the move" and its countdown current while the home screen is open. */
+    private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            if (tab == 0 && !settingsOpen) render()
+            ticker.postDelayed(this, 60_000L)
+        }
+    }
+    private var animateIn = false
 
     override fun onDestroy() {
         previewTts?.shutdown()
@@ -120,6 +144,30 @@ class MainActivity : Activity() {
             when (tab) { 0 -> renderToday(); 1 -> renderTasks(); 2 -> renderLife(); else -> renderLog() }
             buildTabs()
         }
+        if (animateIn) { animateIn = false; staggerIn() }
+    }
+
+    /** Cards rise and fade in, one after another. */
+    private fun staggerIn() {
+        for (i in 0 until content.childCount) {
+            val v = content.getChildAt(i)
+            v.alpha = 0f; v.translationY = dp(18).toFloat()
+            v.animate().alpha(1f).translationY(0f).setStartDelay(i * 55L).setDuration(380L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+        }
+    }
+
+    /** Slight shrink while pressed — the click still goes through. */
+    private fun View.pressable(): View {
+        setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90L).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(160L).start()
+            }
+            false
+        }
+        return this
     }
 
     @Deprecated("Deprecated in Java")
@@ -156,7 +204,7 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(6), 0, dp(6))
                     isClickable = true
-                    setOnClickListener { if (tab != i) { tab = i; render(); scroll.scrollTo(0, 0) } }
+                    setOnClickListener { if (tab != i) { tab = i; animateIn = true; render(); scroll.scrollTo(0, 0) } }
                     addView(text(icon, 20f, if (on) accent else sub).apply { gravity = Gravity.CENTER })
                     addView(text(label, 12f, if (on) accent else sub, bold = on).apply { gravity = Gravity.CENTER })
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -171,76 +219,71 @@ class MainActivity : Activity() {
     private fun greeting(): String {
         val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         return when (h) {
-            in 5..11 -> "Good morning, Alef"
-            in 12..16 -> "Good afternoon, Alef"
-            in 17..22 -> "Good evening, Alef"
-            else -> "Up late again, Alef"
+            in 5..11 -> "Morning, Alef. One move at a time."
+            in 12..16 -> "Afternoon, Alef. Stay on the line."
+            in 17..22 -> "Evening, Alef. Finish strong."
+            else -> "Up late again, Alef."
         }
     }
 
     // ---------- Today ----------
 
     private fun renderToday() {
-        // Header
+        // Header: owl emblem with a breathing glow, gradient wordmark
         content.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            addView(emblem(), LinearLayout.LayoutParams(dp(60), dp(60)).apply { rightMargin = dp(14) })
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(text(greeting(), 14f, sub))
-                addView(text("ATHENA", 30f, fg, bold = true).apply { letterSpacing = 0.12f })
+                addView(text(greeting(), 13f, Color.parseColor("#CDBB8E")))
+                addView(text("ATHENA", 30f, fg, bold = true).apply {
+                    letterSpacing = 0.28f
+                    addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ ->
+                        (v as TextView).paint.shader = android.graphics.LinearGradient(0f, 0f, (r - l).toFloat(), 0f,
+                            intArrayOf(Color.parseColor("#F1EEFF"), Color.parseColor("#B9B2F5"), gold), null,
+                            android.graphics.Shader.TileMode.CLAMP)
+                    }
+                })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(text("⚙", 24f, sub).apply {
                 setPadding(dp(14), dp(6), dp(4), dp(6)); setOnClickListener { settingsOpen = true; render() }
             })
         })
 
-        // Next call (hero)
+        // The move: what to do now (or next), straight from today's plan
         val upcoming = upcomingCalls()
         val next = upcoming.firstOrNull()
-        content.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#2A2550"), Color.parseColor("#17192A"))).apply { cornerRadius = dp(24).toFloat() }
-            addView(text("NEXT CALL", 12f, Color.parseColor("#B9B2F5"), bold = true).apply { letterSpacing = 0.1f })
-            if (next == null) {
-                addView(text("Nothing planned", 22f, fg, bold = true).apply { setPadding(0, dp(6), 0, 0) })
-            } else {
-                addView(text(SimpleDateFormat("EEE HH:mm", Locale.US).format(Date(next.first)), 30f, fg, bold = true)
-                    .apply { setPadding(0, dp(4), 0, 0) })
-                addView(text(next.second.removePrefix(Report.ASKED).removePrefix(Report.AUTO), 15f, Color.parseColor("#D6D3F5"))
-                    .apply { setPadding(0, dp(2), 0, 0); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
-            }
-            val q = Prefs.quietUntil(this@MainActivity)
-            if (q > System.currentTimeMillis())
-                addView(text("Quiet until ${timeFmt.format(Date(q))}", 13f, amber).apply { setPadding(0, dp(8), 0, 0) })
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
+        content.addView(moveCard(next), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) })
 
         // Actions
         content.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(TextView(this@MainActivity).apply {
-                text = "📞  Call"; textSize = 17f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER; background = rounded(green, 26); setOnClickListener { callNow() }
-            }, LinearLayout.LayoutParams(0, dp(56), 1f).apply { rightMargin = dp(6) })
-            addView(TextView(this@MainActivity).apply {
-                text = "⚔  Spar"; textSize = 17f; setTextColor(fg); typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER; background = rounded(card, 26); setOnClickListener { sparNow() }
-            }, LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(6); rightMargin = dp(6) })
-            addView(TextView(this@MainActivity).apply {
-                text = "💬  Message"; textSize = 17f; setTextColor(fg)
-                gravity = Gravity.CENTER; background = rounded(card, 26)
-                setOnClickListener { startActivity(Intent(this@MainActivity, ManagerChatActivity::class.java)) }
-            }, LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(6) })
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+            fun pill(label: String, textColor: Int, back: android.graphics.drawable.Drawable, onClick: () -> Unit) =
+                TextView(this@MainActivity).apply {
+                    text = label; textSize = 16f; setTextColor(textColor); typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER; background = back; setOnClickListener { onClick() }
+                }.pressable()
+            addView(pill("📞  Call", Color.WHITE, GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#9183FF"), Color.parseColor("#5B4BDB"))).apply { cornerRadius = dp(27).toFloat() }) { callNow() },
+                LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(5) })
+            addView(pill("⚔  Spar", gold, rounded(card, 27).apply { setStroke(dp(1), Color.parseColor("#66E8C07A")) }) { sparNow() },
+                LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(5); rightMargin = dp(5) })
+            addView(pill("💬  Chat", fg, rounded(card, 27).apply { setStroke(dp(1), line) }) {
+                startActivity(Intent(this@MainActivity, ManagerChatActivity::class.java))
+            }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(5) })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
+
+        statusChips()?.let { content.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) }) }
 
         if (needsSetup()) setupCard()
         alerts()
 
         // Now + free time
         val (nowLine, freeLine) = Schedule.todaySummary(this)
-        cardOf(section("Right now", "Week ›") { showWeek() }, note(nowLine),
+        cardOf(section("Your day", "Week ›") { showWeek() }, note(nowLine),
             text("Free: " + freeLine.ifBlank { "nothing left today" }, 13f, sub).apply { setPadding(dp(16), 0, dp(16), dp(14)) })
 
         // Later calls
@@ -271,6 +314,143 @@ class MainActivity : Activity() {
             val short = planOpen || lines.size <= 3
             cardOf(section("Plan", if (lines.size > 3) (if (planOpen) "Less" else "More") else null) { planOpen = !planOpen; render() },
                 note(if (short) lines.joinToString("\n") else lines.take(3).joinToString("\n") + " …"))
+        }
+    }
+
+    private fun hm(min: Int) = "%02d:%02d".format((min / 60) % 24, min % 60)
+    private fun dur(min: Int) = if (min >= 60) "${min / 60} h ${min % 60} m" else "$min m"
+
+    /** Owl emblem with a soft glow that slowly breathes. */
+    private fun emblem(): View = android.widget.FrameLayout(this).apply {
+        val glow = View(this@MainActivity).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = dp(30).toFloat()
+                colors = intArrayOf(Color.parseColor("#AA9B8CFF"), Color.parseColor("#339B8CFF"), Color.TRANSPARENT)
+            }
+        }
+        addView(glow, android.widget.FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER))
+        addView(android.widget.ImageView(this@MainActivity).apply {
+            setImageResource(R.drawable.athena_owl)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#1F1D3A")) }
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        }, android.widget.FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
+        val breathe = android.animation.ObjectAnimator.ofPropertyValuesHolder(glow,
+            android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 0.35f, 1f),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 0.9f, 1.12f),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.9f, 1.12f)).apply {
+            duration = 2600L; repeatCount = android.animation.ValueAnimator.INFINITE
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+        }
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { breathe.start() }
+            override fun onViewDetachedFromWindow(v: View) { breathe.cancel() }
+        })
+    }
+
+    /** Hero card: the current block with its progress, or the next one with a countdown; the next call underneath. */
+    private fun moveCard(next: Pair<Long, String>?): View {
+        val nowMin = java.util.Calendar.getInstance().let { it.get(java.util.Calendar.HOUR_OF_DAY) * 60 + it.get(java.util.Calendar.MINUTE) }
+        val blocks = try { if (Watchdog.planFresh(this)) Watchdog.todayBlocks(this) else emptyList() } catch (_: Exception) { emptyList() }
+        val cur = blocks.firstOrNull { nowMin >= it.first && nowMin < it.second }
+        val nxt = blocks.filter { it.first > nowMin }.minByOrNull { it.first }
+        var progress: Float? = null
+        val (label, title) = when {
+            cur != null -> {
+                progress = (nowMin - cur.first).toFloat() / (cur.second - cur.first).coerceAtLeast(1)
+                "NOW  ·  UNTIL ${hm(cur.second)}  ·  ${dur(cur.second - nowMin).uppercase()} LEFT" to cur.third
+            }
+            nxt != null -> "NEXT MOVE  ·  ${hm(nxt.first)}  ·  IN ${dur(nxt.first - nowMin).uppercase()}" to nxt.third
+            else -> {
+                val l = Study.next(this, 1).firstOrNull()
+                "NEXT MOVE" to (l?.let { (if (it.status == "missed") "Catch up: " else if (it.status == "studied") "Review: " else "Study: ") + it.title }
+                    ?: "Nothing planned — ask Athena for the next move")
+            }
+        }
+        return android.widget.FrameLayout(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#3A2E86"), Color.parseColor("#231D52"), Color.parseColor("#16152C"))).apply {
+                cornerRadius = dp(28).toFloat(); setStroke(dp(1), Color.parseColor("#44E8C07A"))
+            }
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            addView(android.widget.ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.athena_owl); alpha = 0.09f
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                translationX = dp(34).toFloat(); translationY = dp(30).toFloat()
+            }, android.widget.FrameLayout.LayoutParams(dp(170), dp(170), Gravity.END or Gravity.BOTTOM))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(22), dp(20), dp(22), dp(18))
+                addView(text(label, 11.5f, gold, bold = true).apply { letterSpacing = 0.12f })
+                addView(text(title, 23f, fg, bold = true).apply {
+                    setPadding(0, dp(8), 0, 0); maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END
+                    setLineSpacing(0f, 1.08f)
+                })
+                progress?.let { p ->
+                    addView(LinearLayout(this@MainActivity).apply {
+                        background = rounded(Color.parseColor("#33FFFFFF"), 3)
+                        addView(View(this@MainActivity).apply {
+                            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                                intArrayOf(Color.parseColor("#B9B2F5"), gold)).apply { cornerRadius = dp(3).toFloat() }
+                        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, p.coerceIn(0.02f, 1f)))
+                        addView(View(this@MainActivity), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, (1f - p).coerceIn(0f, 0.98f)))
+                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(5)).apply { topMargin = dp(14) })
+                }
+                addView(View(this@MainActivity).apply { setBackgroundColor(Color.parseColor("#22FFFFFF")) },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply { topMargin = dp(16) })
+                val callLine = if (next == null) "No call planned"
+                    else "Next call  ${timeFmt.format(Date(next.first))}  ·  " + next.second.removePrefix(Report.ASKED).removePrefix(Report.AUTO)
+                addView(text("☎  $callLine", 13.5f, Color.parseColor("#D6D3F5")).apply {
+                    setPadding(0, dp(12), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                val q = Prefs.quietUntil(this@MainActivity)
+                if (q > System.currentTimeMillis())
+                    addView(text("☾  Quiet until ${timeFmt.format(Date(q))}", 13f, amber).apply { setPadding(0, dp(4), 0, 0) })
+            })
+        }
+    }
+
+    /** Small status chips: absences left, next exam, promises kept. */
+    private fun statusChips(): View? {
+        val chips = mutableListOf<Pair<String, Int>>()
+        val red = Color.parseColor("#EF6B6B")
+        val okGreen = Color.parseColor("#5FD49A")
+        Regex("""(\S+): ([\d.]+) of ([\d.]+) h used, (-?[\d.]+) h left""").findAll(Report.absencesText(this).lines().first()).forEach { m ->
+            val left = m.groupValues[4].toDoubleOrNull() ?: return@forEach
+            chips.add("${m.groupValues[1]} · ${m.groupValues[4]} h left" to (if (left <= 1.0) red else if (left <= 3.0) amber else okGreen))
+        }
+        try {
+            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            Schedule.datedLines(this).filter { it.contains("exam", ignoreCase = true) && it.take(10) >= today }.minOrNull()?.let { e ->
+                val days = ((SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(e.take(10))!!.time - SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(today)!!.time) / 86_400_000L).toInt()
+                chips.add((if (days == 0) "Exam today" else "Exam in $days d") to (if (days <= 7) amber else Color.parseColor("#B9B2F5")))
+            }
+        } catch (_: Exception) { }
+        Regex("""kept (\d+) of last (\d+)""").find(Brain.pressureText(this))?.let { m ->
+            chips.add("Kept ${m.groupValues[1]}/${m.groupValues[2]}" to (if (Prefs.pressure(this) == 2) red else if (Prefs.pressure(this) == 0) okGreen else sub))
+        }
+        if (chips.isEmpty()) return null
+        return android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                chips.forEach { (t, c) ->
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(12), dp(7), dp(14), dp(7))
+                        background = rounded(Color.parseColor("#1B1C31"), 16).apply { setStroke(dp(1), line) }
+                        addView(View(this@MainActivity).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c) } },
+                            LinearLayout.LayoutParams(dp(7), dp(7)).apply { rightMargin = dp(8) })
+                        addView(text(t, 13f, fg))
+                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+                }
+            })
         }
     }
 
