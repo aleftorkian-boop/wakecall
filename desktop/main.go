@@ -27,12 +27,12 @@ import (
 )
 
 const (
-	Version = "1.0"
+	Version = "1.1"
 	Port    = 47815
 	Mark    = "WAKECALL-UPDATE"
 )
 
-//go:embed ui.html
+//go:embed ui.html favicon.png
 var uiFS embed.FS
 
 // ---------- config ----------
@@ -472,6 +472,11 @@ func main() {
 		b, _ := uiFS.ReadFile("ui.html")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(b)
+	})
+	mux.HandleFunc("/favicon.png", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := uiFS.ReadFile("favicon.png")
+		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write(b)
 	})
 	mux.HandleFunc("/api/ping", guard(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]any{"ok": true}) }))
