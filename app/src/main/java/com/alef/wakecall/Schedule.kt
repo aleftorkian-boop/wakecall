@@ -169,8 +169,12 @@ object Schedule {
     fun addDated(c: Context, lines: List<String>) {
         val cur = Prefs.scheduleText(c).lines().map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
         lines.map { it.trim() }.filter { datedRe.matches(it) && it !in cur }.forEach { cur.add(it) }
-        // drop anything older than 3 days to keep it small
-        val cutoff = dayFmt.format(Date(System.currentTimeMillis() - 3 * 86_400_000L))
+        // Added on purpose = he attends it: an old ignore entry ("PBL-1" from a cancelled one) must not hide it.
+        val ignore = Prefs.calIgnore(c)
+        val hiding = lines.filter { datedRe.matches(it.trim()) }.flatMap { Logic.hiding(ignore, it) }
+        if (hiding.isNotEmpty()) Prefs.setCalIgnore(c, ignore - hiding.toSet())
+        // Three weeks back, so missed lectures stay in the backlog.
+        val cutoff = dayFmt.format(Date(System.currentTimeMillis() - 21 * 86_400_000L))
         Prefs.setScheduleText(c, cur.filter { (datedRe.find(it)?.groupValues?.get(1) ?: "9999") >= cutoff }.sorted().joinToString("\n"))
     }
 

@@ -114,6 +114,7 @@ object Prefs {
     // --- manager brain ---
     /** Calendar event titles to ignore (things he doesn't actually attend). */
     fun calIgnore(c: Context): List<String> = (p(c).getString("calIgnore", "") ?: "").split("\n").filter { it.isNotBlank() }
+    fun setCalIgnore(c: Context, l: List<String>) = p(c).edit().putString("calIgnore", l.distinct().joinToString("\n")).apply()
     fun addCalIgnore(c: Context, l: List<String>) =
         p(c).edit().putString("calIgnore", (calIgnore(c) + l.map { it.trim() }).distinct().joinToString("\n")).apply()
     // --- study + goals (one shared picture) ---
@@ -276,6 +277,41 @@ object Prefs {
     fun setProfile(c: Context, v: String) = p(c).edit().putString("profile", v.trim().take(1500))
         .putLong("profileAt", System.currentTimeMillis()).apply()
     fun clearProfile(c: Context) = p(c).edit().putString("profile", "").putLong("profileAt", 0L).apply()
+
+    // ---- one mind: self-check, lessons, guilt push (v12) ----
+    private fun s(c: Context, k: String, d: String = "") = p(c).getString(k, d) ?: d
+    private fun put(c: Context, k: String, v: String) = p(c).edit().putString(k, v).apply()
+    fun issues(c: Context) = s(c, "issues", "[]")
+    fun setIssues(c: Context, v: String) = put(c, "issues", v)
+    fun askedIssues(c: Context) = s(c, "askedIssues", "{}")
+    fun setAskedIssues(c: Context, v: String) = put(c, "askedIssues", v)
+    /** One question Claude chat wants Athena to ask him. */
+    fun chatQuestion(c: Context) = s(c, "chatQuestion")
+    fun setChatQuestion(c: Context, v: String) = put(c, "chatQuestion", v.trim().take(200))
+    /** Issues Claude chat settled. */
+    fun resolved(c: Context): Set<String> = s(c, "resolved").split("\n").filter { it.isNotBlank() }.toSet()
+    fun addResolved(c: Context, l: List<String>) = put(c, "resolved", (resolved(c) + l).toList().takeLast(40).joinToString("\n"))
+    fun fixes(c: Context) = s(c, "fixes")
+    fun addFixes(c: Context, l: List<String>) =
+        put(c, "fixes", (fixes(c).lines().filter { it.isNotBlank() } + l.map { it.replace("\n", " ") }).takeLast(12).joinToString("\n"))
+    fun checkStatus(c: Context) = s(c, "checkStatus", "never ran")
+    fun setCheckStatus(c: Context, v: String) = put(c, "checkStatus", v)
+    fun slips(c: Context) = s(c, "slips", "[]")
+    fun setSlips(c: Context, v: String) = put(c, "slips", v)
+    fun lessons(c: Context) = s(c, "lessons", "[]")
+    fun setLessons(c: Context, v: String) = put(c, "lessons", v)
+    fun lessonsAt(c: Context) = p(c).getLong("lessonsAt", 0L)
+    fun setLessonsAt(c: Context, t: Long) = p(c).edit().putLong("lessonsAt", t).apply()
+    fun selfReview(c: Context) = s(c, "selfReview")
+    fun setSelfReview(c: Context, v: String) = put(c, "selfReview", v)
+    fun mindDay(c: Context) = s(c, "mindDay")
+    fun setMindDay(c: Context, v: String) = put(c, "mindDay", v)
+    fun mindTry(c: Context) = p(c).getLong("mindTry", 0L)
+    fun setMindTry(c: Context, t: Long) = p(c).edit().putLong("mindTry", t).apply()
+    fun guiltOn(c: Context) = p(c).getBoolean("guiltOn", true)
+    fun setGuiltOn(c: Context, v: Boolean) = p(c).edit().putBoolean("guiltOn", v).apply()
+    fun guiltLast(c: Context) = s(c, "guiltLast")
+    fun setGuiltLast(c: Context, v: String) = put(c, "guiltLast", v)
 
     // ---- watchdog (surprise calls) ----
     fun watchOn(c: Context) = p(c).getBoolean("watchOn", true)

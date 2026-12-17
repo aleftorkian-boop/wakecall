@@ -34,6 +34,12 @@ object Report {
         sb.append("WAKECALL REPORT — ${fmt.format(Date())}\n")
         sb.append("(Reply with a $MARK block if you want to change my list, tasks, plan or calls.)\n\n")
 
+        sb.append("CURRENT TRUTH (the voice and the manager read exactly this)\n").append(Mind.truth(c)).append("\n\n")
+        sb.append("SELF-CHECK: ${Prefs.checkStatus(c)} · calls compared with saved data: ${Prefs.mindDay(c).ifBlank { "never" }}\n")
+        sb.append("Open points (key | problem):\n").append(Mind.issues(c).joinToString("\n") { "- ${it.key} | ${it.text}" }.ifBlank { "(none)" }).append("\n")
+        sb.append("Fixed by herself:\n").append(Prefs.fixes(c).ifBlank { "(nothing)" }).append("\n\n")
+        sb.append("ATHENA'S OWN REVIEW\n").append(Prefs.selfReview(c).ifBlank { "(first one on Sunday)" }).append("\n")
+        sb.append("Slips: ").append(Mind.slipsText(c)).append("\nLessons:\n").append(Mind.lessonsReport(c)).append("\n\n")
         sb.append("RESPONSIBILITIES\n")
         Prefs.respList(c).forEachIndexed { i, r -> sb.append("${i + 1}. $r\n") }
 
@@ -126,6 +132,8 @@ object Report {
         json.optJSONObject("absence_limit")?.let { parts.add("Absence limit ${it.optString("committee")}: ${it.optDouble("hours")} h") }
         if (json.has("quiet_until")) parts.add(json.optString("quiet_until").let { if (it.isBlank()) "Quiet time: off" else "No calls until $it" })
         json.optJSONArray("drop_notes")?.let { parts.add("Remove ${it.length()} note(s)") }
+        if (json.optString("ask").isNotBlank()) parts.add("Question for him: 1")
+        json.optJSONArray("resolve")?.let { parts.add("Settled: ${it.length()} open point(s)") }
         if (parts.isEmpty()) return null
         return Parsed(json, parts.joinToString("\n"))
     }
@@ -221,6 +229,8 @@ object Report {
             var why = o.optString("why").take(80)
             if (o.optString("type") == "wake" && !why.contains("wake", ignoreCase = true)) why = "Wake-up: $why"
             if (o.optBoolean("asked") && !why.startsWith(ASKED)) why = ASKED + why
+            // Calls from Claude chat: the in-app planner may not drop them.
+            else if (o.optBoolean("chat") && !isProtected(why)) why = AUTO + why
             at to why
         }
     }
@@ -296,5 +306,8 @@ object Report {
             Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + readCalls(a, t))
             Scheduler.schedulePlanned(c)
         }
+        j.optString("ask").takeIf { it.isNotBlank() }?.let { Prefs.setChatQuestion(c, it) }
+        strs("resolve")?.let { Prefs.addResolved(c, it) }
+        Mind.check(c)
     }
 }

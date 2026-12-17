@@ -164,7 +164,6 @@ object Watchdog {
     /** Today's plan blocks as (startMin, endMin, text). Works with one block per line or "a · b · c" lists,
      *  and skips parts headed by another weekday ("Sat 12: …"). */
     fun todayBlocks(c: Context): List<Triple<Int, Int, String>> {
-        val re = Regex("""(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})\s+([^·\n]+)""")
         val days = listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat")
         val todayAbbr = days[Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1]
         val writtenToday = day.format(Date(Prefs.planSetAt(c))) == day.format(Date())
@@ -179,10 +178,7 @@ object Watchdog {
                 t.startsWith("today") || t.startsWith("tonight") -> active = writtenToday
             }
             if (!active) continue
-            re.findAll(seg).forEach { m ->
-                val g = m.groupValues
-                out.add(Triple(g[1].toInt() * 60 + g[2].toInt(), g[3].toInt() * 60 + g[4].toInt(), g[5].trim()))
-            }
+            Logic.blocksIn(seg).forEach { out.add(Triple(it.start, it.end, it.text)) }
         }
         return out.filter { it.second > it.first }
     }

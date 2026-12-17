@@ -112,6 +112,7 @@ Rules:
         }
         json.optString("moved").takeIf { it.isNotBlank() }?.let { Prefs.setMoved(c, it) }
         Prefs.setDayPlanned(c, today)
+        Mind.check(c)
         Prefs.setPlanStatus(c, "OK $stamp (${blocks.size} blocks)")
         Prefs.addNote(c, full.format(Date()) + ": Day planned (${blocks.size} blocks).")
         NotionSync.syncAsync(c)

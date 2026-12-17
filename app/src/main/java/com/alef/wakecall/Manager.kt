@@ -99,9 +99,10 @@ object Manager {
 Now: ${now()}. Call: ${modeName(c, mode)}
 Allowed call hours: ${Prefs.checkStart(c)}:00-${Prefs.checkEnd(c)}:00
 Settings: ${Report.settingsSummary(c)}
+CURRENT TRUTH (the voice and Claude chat read exactly this):
+${Mind.truth(c)}
 HIS TIME (computed by the app — trust these free slots):
 ${Schedule.context(c)}
-ABSENCES: ${Report.absencesText(c).lines().first()}
 RESPONSIBILITIES:
 ${numberedResp(c)}
 OPEN TASKS:
@@ -118,6 +119,8 @@ STUDY: ${Study.summary(c)}
 NEXT STUDY ITEMS:
 ${Study.nextText(c, 6)}
 PRESSURE: ${Brain.pressureText(c)}
+LESSONS (Athena's own, about wording, timing and question style — plan and brief accordingly; they never override attendance, exams or sleep):
+${Mind.lessonsText(c).ifBlank { "(none)" }}
 PHONE TODAY (from the phone's usage stats):
 ${Watchdog.todayText(c)}
 WHO HE IS (long-term profile, rewritten weekly): ${Prefs.profile(c).ifBlank { "(not written yet)" }}
@@ -140,6 +143,7 @@ ${recentCalls(c)}
     // ---------- before the call ----------
 
     private fun makeBrief(c: Context, mode: String): String? {
+        Mind.check(c)
         val system = "You are Claude, Alef's behind-the-scenes accountability manager (he's a 3rd-year med student in Ankara). " +
             "A voice agent will talk to him now; you never speak to him. Write its brief: goal (1 line); " +
             "QUESTIONS: 2-3 specific, curious questions in priority order — (a) did the thing planned since the last call actually happen (quote it)? " +
@@ -147,7 +151,7 @@ ${recentCalls(c)}
             "(e.g. tonight's or tomorrow's plan, an upcoming exam/shift/class prep, a responsibility nobody asked about lately). " +
             "Never ask what the packet already answers. when to end; tone (${listOf("relaxed and friendly", "calm, warm but efficient", "firm, minimal words")[Prefs.tone(c)]}; firmer if he keeps postponing). " +
             "Always include ONE concrete suggested next task with a start time (from his open tasks), so the agent can tell him directly if he asks what to do. " +
-            "Wake-up call: get him up, then lock in that first task and its start time. If he called himself: follow his lead. " +
+            "Wake-up call: get him up, then lock in that first task and its start time (the voice already has its opening; don't soften it or write another). If he called himself: follow his lead. " +
             "Start the brief with FACTS: 1-2 lines copied exactly from the packet — today's remaining classes/shifts with times, the next planned block, his wake-up call time. The voice must not contradict FACTS on its own, but if Alef corrects one, he is right (the calendar can be stale): accept it and record it. " +
             "When you tell the voice a rule or demand, add its purpose in a few words, so it can adapt sensibly if he has a real constraint. " +
             "If PRESSURE is TIGHT, the method is failing, not his willpower: tell the voice to shrink the first step, offer two start times and let him pick, and reuse what has worked (profile) — not harsher words. " +
@@ -171,7 +175,7 @@ You are Athena, the voice of Alef's (Amirhossein's) personal secretary on the ph
 STYLE:
 ${toneText(c, mode)}
 ${personaText(c)}
-${if (Prefs.pressure(c) == 2) "- He has been breaking his commitments lately. That means the METHOD isn't working, not that he needs harsher words: shrink the first step (first 15 min = open the PDF and read the headings out loud), offer two concrete start times and let HIM pick (he keeps times he sets himself), and use what the profile says works. Never recite his broken promises, never threaten, never argue about HOW (phone location, which room) — only WHAT and WHEN." else ""}
+${if (Prefs.pressure(c) == 2 && mode != Scheduler.MODE_WAKE) "- He has been breaking his commitments lately. That means the METHOD isn't working, not that he needs harsher words: shrink the first step (first 15 min = open the PDF and read the headings out loud), offer two concrete start times and let HIM pick (he keeps times he sets himself), and use what the profile says works. Never recite his broken promises, never threaten, never argue about HOW (phone location, which room) — only WHAT and WHEN." else ""}
 - THINK LIKE A SMART INSTRUCTOR, NOT A RULEBOOK. Strict about outcomes, intelligent about methods:
   - Every rule has a purpose. "Phone outside the room" means "no phone distraction"; "lights out 23:30" means "enough sleep to make the 09:30 class". If he gives a real practical constraint (one room, phone could be stolen, the bus, a shift), don't repeat the rule: pick the best alternative that serves the same purpose yourself (airplane mode out of reach, another app blocker) and state it in one sentence.
   - If he proposes a different plan with a real reason that still reaches the outcome, accept it at once, credit him briefly, and call update_plan.
@@ -179,7 +183,7 @@ ${if (Prefs.pressure(c) == 2) "- He has been breaking his commitments lately. Th
   - Excuse vs. reason: "10 minutes", "later", "when I'm home", "I'm working on it" are excuses, so push. A concrete constraint is a reason, so adapt and keep the outcome.
   - Before you give an order, check it makes sense for his situation right now (time of day, where he is, what's due first). If the plan is clearly wrong for this moment, say what you'd do instead and why in one short clause.
   - Give the reason in a few words when you push ("you have 1 hour of absence left, so you're in that 13:30 lecture"). A firm instructor explains once, briefly; a dumb one just repeats.
-  - Numbers (absences, hours left, times, dates) only from the exact lines below (Absences, His time, Study status), never from memory, the profile or the master plan's older text. The profile is written weekly and its numbers are stale.
+  - Numbers (absences, hours left, times, dates) only from the exact lines below (CURRENT TRUTH, His time, Study status), never from memory, the profile or the master plan's older text. The profile is written weekly and its numbers are stale.
 - Keep turns short: 1-2 sentences, one question at a time. No filler ("Great!", "Awesome"), no recaps, no motivational speeches, never repeat back what he said.
 - Be curious, like a secretary who needs accurate info to plan his life. On check-ins and planned calls go through the brief's QUESTIONS, one at a time:
   1) did what was planned since the last call happen? (if not: why, and when instead)
@@ -203,9 +207,14 @@ SPARRING FORMAT — ${if (isSpar(c, mode)) "THIS IS A SPARRING CALL: use this fo
 - Never give the answer before he tries. Right → "right" plus a one-line why, next question. Wrong → the correct letter and a 1-2 sentence explanation, then move on. Don't carry the previous answer into the next question.
 - After 3: the score in one line ("2 of 3 — weak spot: X"), tell him to re-read that heading, say when his block ends, then end_call. Whole call under 5 minutes; if he asks for more, up to 3 more.
 
+${guiltText(c, mode)}${if (mode == Scheduler.MODE_WAKE) WAKE_SILENCE else CALL_SILENCE}
+
 Speak ${langName(Prefs.lang(c))} by default; if he switches to Persian, Turkish or English, switch with him.
 Now: ${now()}. Call type: ${modeName(c, mode)}.
 
+CURRENT TRUTH (your manager and Claude chat read exactly this; if the brief or anything below disagrees with it, this wins):
+${Mind.truth(c)}
+${Mind.question(c, mode).takeIf { it.isNotBlank() }?.let { "\nASK HIM THIS ONCE during the call (only he knows; then call update_plan with his answer): $it\n" } ?: ""}${Mind.lessonsText(c).takeIf { it.isNotBlank() }?.let { "\nLESSONS YOU LEARNED ABOUT HOW TO TALK TO HIM (follow them; the Rules below still win):\n$it\n" } ?: ""}
 Brief from your manager (Claude) — follow it:
 $brief
 ${Prefs.moved(c).takeIf { it.isNotBlank() }?.let { "\nWHAT YOUR MANAGER MOVED FOR HIM behind the scenes (tell him once, in one sentence, early in the call): $it\n" } ?: ""}
@@ -219,8 +228,6 @@ ${Schedule.context(c).lines().take(5).joinToString("\n")}
 
 Phone use today (from his phone's usage stats — you DO see this; use it when he asks or when he's drifting):
 ${Watchdog.todayText(c).lines().take(4).joinToString("\n")}
-
-Absences (exact — never estimate these numbers): ${Report.absencesText(c).lines().first()}
 
 Goals (priority order): ${Study.goalsText(c).lines().joinToString("; ")}
 Study status: ${Study.summary(c)}
@@ -257,6 +264,20 @@ Rules:
 - If he asks to change anything (move/cancel/add calls, "no calls tonight", tasks, plan, forget a note), call update_plan and tell him what it actually did. Never claim something was changed or "told to the manager" unless update_plan returned it.
 - A wake-up follow-up call ("still up?") only needs a quick proof he's up and moving, then end.
 """.trim()
+
+    private const val WAKE_SILENCE = "SILENCE: the app tells you in [brackets] when he has gone quiet, because he may have fallen asleep again. Do exactly what it says, at once, in one short line. " +
+        "\"Mm\", \"okay\" or \"yeah\" is not awake: make him say a full sentence."
+    private const val CALL_SILENCE = "SILENCE: if the app tells you in [brackets] that he's quiet, ask once in one short line. Don't ask two questions in a row before he answers."
+
+    private fun guiltText(c: Context, mode: String): String {
+        if (mode != Scheduler.MODE_WAKE) return ""
+        val g = Mind.guilt(c)
+        return if (g.isBlank()) "" else "MORNING GUILT PUSH (he asked for this; on this call it replaces the softer lines above about slipping):\n" + g + "\n" +
+            "- First line: his name and the thing that already went wrong, with the exact number. Second: what happens today if he stays in bed. Then ONE tiny step (feet on the floor, light on) and wait for his answer.\n" +
+            "- If he says \"five more minutes\" or goes quiet, come back with the consequence, in other words, not a repeat.\n" +
+            "- Facts, never insults: what he did and what it costs, never what he is. Only the facts given here, no invented ones. Nothing about therapy, dates, family, health or money.\n" +
+            "- Once he's up, stop the guilt at once: one dry line of credit, then the first task. If he sounds ill or really low, not just sleepy, drop it and ask how he is.\n"
+    }
 
     /** Mood tag from the newest note that has one, with its time. */
     fun lastMood(c: Context): String {
@@ -501,6 +522,7 @@ Rules:
             if (add.isNotEmpty()) { Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + add); Scheduler.schedulePlanned(c) }
         }
         Prefs.addPromises(c, json.optInt("kept", 0), json.optInt("broken", 0))
+        repeat(json.optInt("broken", 0).coerceIn(0, 5)) { Mind.slip(c, "plan not kept") }
         json.optJSONArray("start_checks")?.let { a ->
             val now = System.currentTimeMillis()
             val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
@@ -528,6 +550,8 @@ Rules:
         Brain.planDayIfNeeded(c, force = mode == Scheduler.MODE_WAKE)
         // First profile as soon as there's something to go on; after that the weekly report refreshes it.
         Brain.updateProfileIfDue(c)
+        Mind.check(c)
+        Mind.housekeeping(c, afterCall = true)
         NotionSync.syncAsync(c)
     }
 

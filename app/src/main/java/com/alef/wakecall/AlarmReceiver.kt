@@ -65,7 +65,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 }
                 Prefs.setCurrentReason(c, reason)
                 // The daily wake-up already covers this morning? Don't ring twice.
-                if (reason.contains("wake", ignoreCase = true) && Prefs.wakeEnabled(c)) {
+                if (reason.contains("wake", ignoreCase = true) && Prefs.wakeEnabled(c) && !reason.startsWith(Report.AUTO)) {
                     val cal = java.util.Calendar.getInstance()
                     val daily = (cal.clone() as java.util.Calendar).apply {
                         set(java.util.Calendar.HOUR_OF_DAY, Prefs.wakeHour(c)); set(java.util.Calendar.MINUTE, Prefs.wakeMin(c))
@@ -73,7 +73,8 @@ class AlarmReceiver : BroadcastReceiver() {
                     if (kotlin.math.abs(System.currentTimeMillis() - daily) < 20 * 60_000L) return
                 }
                 // A planned call about waking up rings as a real wake-up call.
-                if (reason.contains("wake", ignoreCase = true)) {
+                // (The "still up?" follow-up is a normal short call; it must not start another wake-up round.)
+                if (reason.contains("wake", ignoreCase = true) && !reason.contains("follow-up")) {
                     Prefs.setOneOffWake(c, true)
                     Prefs.setSnoozes(c, 0)
                     mode = Scheduler.MODE_WAKE

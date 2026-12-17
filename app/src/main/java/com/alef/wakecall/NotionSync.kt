@@ -131,6 +131,11 @@ object NotionSync {
                 if (parsed == null) {
                     setBlock(c, inbox, "✗ $stamp: couldn't read that update (invalid JSON). Nothing applied.")
                 } else {
+                    for (k in listOf("add_calls", "calls")) parsed.json.optJSONArray(k)?.let { a ->
+                        for (i in 0 until a.length()) a.optJSONObject(i)?.put("chat", true)
+                    }
+                    // If Claude wrote something newer meanwhile, leave it for the next sync instead of wiping it.
+                    fun answer(t: String) { if (blockText(c, inbox) == text) setBlock(c, inbox, t) }
                     val summary = parsed.summary.replace("\n", "; ")
                     if (Report.needsPermission(parsed)) {
                         val only = JSONObject()
@@ -138,15 +143,16 @@ object NotionSync {
                         parsed.json.optJSONObject("wake_daily")?.let { only.put("wake_daily", it) }
                         Prefs.setPendingUpdate(c, only.toString())   // he approves settings in the app
                         Report.withoutSettings(parsed)?.let { Report.apply(c, it) }
-                        setBlock(c, inbox, "✓ $stamp applied: $summary (settings waiting for his Allow in the app)")
+                        answer("✓ $stamp applied: $summary (settings waiting for his Allow in the app)")
                     } else {
                         Report.apply(c, parsed)
-                        setBlock(c, inbox, "✓ $stamp applied: $summary")
+                        answer("✓ $stamp applied: $summary")
                     }
                 }
             }
 
             // 2) push
+            Mind.check(c)
             setBlock(c, state, Report.build(c, sinceLast = false, maxCalls = 5))
             Prefs.setNotionStatus(c, "OK $stamp")
             return "OK $stamp"
@@ -181,7 +187,7 @@ class SyncReceiver : BroadcastReceiver() {
         val pending = goAsync()
         val app = c.applicationContext
         Thread {
-            try { NotionSync.sync(app) } finally { pending.finish() }
+            try { NotionSync.sync(app); Mind.housekeeping(app) } finally { pending.finish() }
         }.start()
     }
 }

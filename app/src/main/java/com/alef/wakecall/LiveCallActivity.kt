@@ -69,7 +69,11 @@ class LiveCallActivity : Activity() {
     private var modelIdx = 0
     private var instructions = ""
 
+    /** Main thread only: the socket thread must post here, or a hang-up can crash the call. */
     private val turns = mutableListOf<Pair<String, StringBuilder>>() // "Alef"/"Voice"
+    private lateinit var silence: Logic.Silence
+    @Volatile private var toolsRunning = 0
+    private fun realReplies() = turns.count { it.first == "Alef" && Logic.isRealReply(it.second.toString()) }
     @Volatile private var transcriptSnapshot = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,6 +84,8 @@ class LiveCallActivity : Activity() {
         mode = intent.getStringExtra("mode") ?: Scheduler.MODE_CALL
         test = intent.getBooleanExtra("test", false)
         allowVoiceInterrupt = Prefs.voiceInterrupt(this)
+        // A quiz gets more thinking time.
+        silence = if (Manager.isSpar(this, mode)) Logic.Silence(false, 60_000L) else Logic.Silence(mode == Scheduler.MODE_WAKE)
         volumeControlStream = AudioManager.STREAM_VOICE_CALL
         buildUi()
 
@@ -103,7 +109,15 @@ class LiveCallActivity : Activity() {
                 else connect()
             }
         }.start()
-        main.postDelayed({ if (!ended) { endReason = "time limit (12 min)"; hangUp(normal = true) } }, MAX_CALL_MS)
+        main.postDelayed({
+            if (!ended) {
+                // Running out of time while he's silent (or never really answered) is a failed wake-up: call back.
+                val asleep = mode == Scheduler.MODE_WAKE && (silence.stage > 0 || realReplies() < 2)
+                endReason = if (asleep) "time limit (12 min), he went silent: not awake" else "time limit (12 min)"
+                if (asleep && !test) Mind.slip(this, "wake-up failed, fell asleep on the call")
+                hangUp(normal = !asleep)
+            }
+        }, MAX_CALL_MS)
     }
 
     // ---------- UI ----------
@@ -250,7 +264,11 @@ class LiveCallActivity : Activity() {
                 setTextColor(Color.parseColor("#7A818B")); gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(76)))
         } else {
-            hang.setOnClickListener { endReason = "you hung up"; hangUp(normal = false) }
+            hang.setOnClickListener {
+                endReason = "you hung up"
+                if (!test && mode != Scheduler.MODE_CALL) Mind.slip(this, "he hung up on her call", Prefs.currentReason(this))
+                hangUp(normal = false)
+            }
             root.addView(hang, LinearLayout.LayoutParams(dp(76), dp(76)))
         }
         setContentView(root)
@@ -286,8 +304,53 @@ class LiveCallActivity : Activity() {
             if (ended || connectedAt == 0L) return
             val sec = (System.currentTimeMillis() - connectedAt) / 1000
             timerView.text = "%02d:%02d".format(sec / 60, sec % 60)
+            watchSilence()
             main.postDelayed(this, 1000)
         }
+    }
+
+    /** Every second: has he gone quiet? Wake-up: name, blunt, alarm bursts. Other calls: ask once, then hang up and try later. */
+    private fun watchSilence() {
+        val now = System.currentTimeMillis()
+        if (!setupDone || endRequested) return
+        if (player?.isPlaying() == true || toolsRunning > 0 || (muted && mode != Scheduler.MODE_WAKE)) { silence.sound(now); return }
+        when (silence.tick(now)) {
+            Logic.Step.NONE -> {}
+            Logic.Step.ASK -> nudge(if (mode == Scheduler.MODE_WAKE) "[He has been silent for 20 seconds and may be asleep again. Say his name and ask your question again, one short line.]"
+                else "[He has been quiet for a while. Ask once, in one short line, if he's still there.]")
+            Logic.Step.BLUNT -> nudge("[Still silent: he is probably falling asleep. Louder and blunter, one short line: his name, the one fact that hurts most from your instructions, and \"are you up?\"]")
+            Logic.Step.ALARM -> {
+                status.text = if (muted) "Unmute and answer with a full sentence" else "Answer with a full sentence to stop the alarm"
+                AudioRoute.maxCallVolume(this)
+                CallService.burst(this)
+                // Speak after the burst, then leave him room to answer.
+                main.postDelayed({ if (!ended && silence.stage == 3) nudge("[The alarm just rang because he isn't answering. One loud, short line: he must sit up and answer in a full sentence.]") },
+                    CallService.BURST_MS + 300)
+            }
+            Logic.Step.GIVE_UP -> {
+                endReason = "he went silent"
+                val why = Prefs.currentReason(this).ifBlank { "check-in" }
+                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                if (!test) {
+                    Mind.slip(this, "he went silent on a call", why)
+                    val asleep = mode != Scheduler.MODE_CALL && Mind.asleepAgain(this, why)
+                    // One retry, only for calls she made, in allowed hours, and not for surprise checks that are stale by then.
+                    if (!asleep && mode != Scheduler.MODE_CALL && !why.contains("(retry)") && !why.startsWith(Watchdog.TAG) &&
+                        hour in Prefs.checkStart(this) until Prefs.checkEnd(this)) {
+                        Prefs.setPlannedCalls(this, Prefs.plannedCalls(this) + (now + 15 * 60_000L to
+                            Report.AUTO + "(retry) " + why.removePrefix(Report.AUTO).removePrefix(Report.ASKED)))
+                        Scheduler.schedulePlanned(this)
+                    }
+                }
+                hangUp(normal = false)
+            }
+        }
+    }
+
+    /** A note from the app to the voice in the middle of the call; she answers it out loud. */
+    private fun nudge(text: String) {
+        dropModelAudio = false
+        ws?.send(JSONObject().put("realtimeInput", JSONObject().put("text", text)).toString())
     }
 
     private fun append(line: String) {
@@ -301,6 +364,14 @@ class LiveCallActivity : Activity() {
         if (last != null && last.first == who) last.second.append(piece)
         else turns.add(who to StringBuilder(piece.trimStart()))
         transcriptSnapshot = transcriptText()
+        if (who == "Alef" && ::silence.isInitialized) {
+            // On a wake-up call "mm" and "okay" don't stop the clock; a real sentence does.
+            val now = System.currentTimeMillis()
+            if (mode != Scheduler.MODE_WAKE || Logic.isRealReply(turns.last().second.toString())) {
+                if (silence.stage == 3) status.text = ""
+                silence.reply(now)
+            } else silence.sound(now)
+        }
         log.text = turns.joinToString("\n\n") { "${if (it.first == "Alef") "You" else "Athena"}: ${it.second.toString().trim()}" }
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
@@ -390,8 +461,9 @@ class LiveCallActivity : Activity() {
             webSocket.send(setupMessage(model))
         }
 
-        override fun onMessage(webSocket: WebSocket, text: String) { if (mine(webSocket)) handle(webSocket, text) }
-        override fun onMessage(webSocket: WebSocket, bytes: ByteString) { if (mine(webSocket)) handle(webSocket, bytes.utf8()) }
+        // One bad message must not end the call.
+        override fun onMessage(webSocket: WebSocket, text: String) { if (mine(webSocket)) try { handle(webSocket, text) } catch (_: Exception) { } }
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) = onMessage(webSocket, bytes.utf8())
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             webSocket.close(1000, null)
@@ -465,43 +537,19 @@ class LiveCallActivity : Activity() {
                 val name = call.optString("name")
                 when (name) {
                     "end_call" -> {
-                        val userTurns = turns.count { it.first == "Alef" && it.second.toString().trim().length > 3 }
-                        val elapsed = System.currentTimeMillis() - connectedAt
                         val why = call.optJSONObject("args")?.optString("reason") ?: ""
-                        val busy = Regex("busy|driving|class|later|he asked|he wants|مشغول|کلاس", RegexOption.IGNORE_CASE).containsMatchIn(why)
-                        // His last words (transcription can lag behind the tool call, so look at the last 2 turns + the voice's own reason).
-                        val lastHim = turns.filter { it.first == "Alef" }.takeLast(2).joinToString(" ") { it.second.toString() }
-                        val byeRe = Regex("bye|good ?night|hang|later|leave me|enough|go now|sleep|خداحافظ|شب ?بخیر|فعلا|بای|قطع|بسه|برو|görüşürüz|hoşça|iyi geceler|kapat", RegexOption.IGNORE_CASE)
-                        val bye = byeRe.containsMatchIn(lastHim) || byeRe.containsMatchIn(why)
-                        if (mode == Scheduler.MODE_CALL && !bye) {
-                            sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
-                                "He called you and hasn't said goodbye. Keep talking with him; end only after he says bye or asks you to hang up."))
-                        } else if (mode != Scheduler.MODE_WAKE && mode != Scheduler.MODE_CALL && !busy && userTurns < 4 && elapsed < 150_000L) {
-                            sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
-                                if (Manager.isSpar(this@LiveCallActivity, mode))
-                                    "Too early: finish the sparring format (his heading, then the questions one at a time, then the score). " +
-                                    "If he hasn't started his block or clearly wants to go, call end_call again with reason 'busy'."
-                                else
-                                "Too early. You haven't covered enough: ask whether anything changed or is new today/this week, " +
-                                "and follow up on any vague answer. If he clearly wants to go or is busy, call end_call again with reason 'busy'."))
-                        } else if (mode == Scheduler.MODE_WAKE && (userTurns < 3 || elapsed < 60_000L)) {
-                            sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
-                                "Not allowed yet: this is a wake-up call. He isn't clearly awake. Keep going until he has " +
-                                "answered properly and said his first task and start time."))
-                        } else {
-                            endRequested = true
-                            endReason = "Athena ended it" + (call.optJSONObject("args")?.optString("reason")?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
-                            sendToolResponse(w, id, name, JSONObject().put("ok", true))
-                            main.post { hangUpWhenQuiet() }
-                        }
+                        main.post { onEndCall(w, id, name, why) }
                     }
                     "update_plan" -> {
                         val ins = call.optJSONObject("args")?.optString("instruction") ?: ""
                         main.post { status.text = "Updating your plan…" }
                         val app = applicationContext
                         val sofar = transcriptSnapshot
+                        main.post { toolsRunning++ }
                         Thread {
-                            val res = Manager.applyInstruction(app, ins, sofar, allowSettings = mode != Scheduler.MODE_WAKE)
+                            val res = try { Manager.applyInstruction(app, ins, sofar, allowSettings = mode != Scheduler.MODE_WAKE) }
+                                catch (_: Exception) { "Something went wrong; nothing was changed." }
+                                finally { main.post { toolsRunning-- } }
                             sendToolResponse(w, id, name, JSONObject().put("result", res))
                             main.post { if (!ended) status.text = "" }
                         }.start()
@@ -511,14 +559,49 @@ class LiveCallActivity : Activity() {
                         main.post { status.text = "Asking Claude…" }
                         val app = applicationContext
                         val sofar = transcriptSnapshot
+                        main.post { toolsRunning++ }
                         Thread {
-                            val a = Manager.answer(app, q, sofar)
+                            val a = try { Manager.answer(app, q, sofar) } catch (_: Exception) { "I couldn't reach the manager right now." }
+                                finally { main.post { toolsRunning-- } }
                             sendToolResponse(w, id, name, JSONObject().put("answer", a))
                         }.start()
                     }
                     else -> sendToolResponse(w, id, name, JSONObject().put("error", "unknown function"))
                 }
             }
+        }
+    }
+
+    /** The voice wants to hang up. Runs on the main thread, where the transcript is written. */
+    private fun onEndCall(w: WebSocket, id: String, name: String, why: String) {
+        if (ended) return
+        val userTurns = turns.count { it.first == "Alef" && it.second.toString().trim().length > 3 }
+        val elapsed = System.currentTimeMillis() - connectedAt
+        val busy = Regex("busy|driving|class|later|he asked|he wants|مشغول|کلاس", RegexOption.IGNORE_CASE).containsMatchIn(why)
+        // His last words (transcription can lag behind the tool call, so look at the last 2 turns + the voice's own reason).
+        val lastHim = turns.filter { it.first == "Alef" }.takeLast(2).joinToString(" ") { it.second.toString() }
+        val byeRe = Regex("bye|good ?night|hang|later|leave me|enough|go now|sleep|خداحافظ|شب ?بخیر|فعلا|بای|قطع|بسه|برو|görüşürüz|hoşça|iyi geceler|kapat", RegexOption.IGNORE_CASE)
+        val bye = byeRe.containsMatchIn(lastHim) || byeRe.containsMatchIn(why)
+        if (mode == Scheduler.MODE_CALL && !bye) {
+            sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
+                "He called you and hasn't said goodbye. Keep talking with him; end only after he says bye or asks you to hang up."))
+        } else if (mode != Scheduler.MODE_WAKE && mode != Scheduler.MODE_CALL && !busy && userTurns < 4 && elapsed < 150_000L) {
+            sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
+                if (Manager.isSpar(this@LiveCallActivity, mode))
+                    "Too early: finish the sparring format (his heading, then the questions one at a time, then the score). " +
+                    "If he hasn't started his block or clearly wants to go, call end_call again with reason 'busy'."
+                else
+                "Too early. You haven't covered enough: ask whether anything changed or is new today/this week, " +
+                "and follow up on any vague answer. If he clearly wants to go or is busy, call end_call again with reason 'busy'."))
+        } else if (mode == Scheduler.MODE_WAKE && (userTurns < 3 || realReplies() < 2 || silence.stage > 0 || elapsed < 60_000L)) {
+            sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
+                "Not allowed yet: this is a wake-up call. He isn't clearly awake. Keep going until he has " +
+                "answered properly and said his first task and start time."))
+        } else {
+            endRequested = true
+            endReason = "Athena ended it" + (why.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+            sendToolResponse(w, id, name, JSONObject().put("ok", true))
+            hangUpWhenQuiet()
         }
     }
 
@@ -533,6 +616,8 @@ class LiveCallActivity : Activity() {
         CallService.start(this) // keeps mic + audio alive if the screen locks
         status.text = ""
         connectedAt = System.currentTimeMillis()
+        if (reconnects == 0) silence.start(connectedAt) else silence.sound(connectedAt)
+        main.removeCallbacks(ticker)
         main.post(ticker)
         player = LivePlayer()
         val started = LiveMic(

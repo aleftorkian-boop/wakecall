@@ -141,7 +141,7 @@ class RingActivity : Activity() {
         // Claude writes the call brief while it rings, so it's ready when you answer.
         if (Prefs.apiKey(this).isNotBlank() && Prefs.geminiKey(this).isNotBlank()) Manager.prefetch(this, mode)
         // Give up after 75 s: a missed wake-up call comes back in 3 minutes.
-        handler.postDelayed({ if (!handled) decline() }, 75_000)
+        handler.postDelayed({ if (!handled) decline(timedOut = true) }, 75_000)
     }
 
     private fun startRinging() {
@@ -191,11 +191,14 @@ class RingActivity : Activity() {
         finish()
     }
 
-    private fun decline() {
+    private fun decline(timedOut: Boolean = false) {
         if (handled) return
         handled = true
         stopRinging()
+        if (!test) Mind.slip(this, if (mode == Scheduler.MODE_WAKE) "wake-up not answered" else "call not answered", Prefs.currentReason(this))
         if (mode == Scheduler.MODE_WAKE) Scheduler.snoozeWake(this, 3, test)
+        // "Still up?" rang out: he is asleep again.
+        else if (timedOut && !test) Mind.asleepAgain(this, Prefs.currentReason(this))
         finish()
     }
 

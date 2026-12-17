@@ -41,13 +41,19 @@ object Study {
         val exam = nextExam(c)?.first ?: Long.MAX_VALUE
         val now = System.currentTimeMillis()
         val st = stored(c)
+        // Lectures from before the last committee exam are over and done.
+        val from = Schedule.datedLines(c).mapNotNull { l ->
+            val m = re.find(l) ?: return@mapNotNull null
+            if (!m.groupValues[4].contains("COMMITTEE EXAM", ignoreCase = true)) return@mapNotNull null
+            try { full.parse("${m.groupValues[1]} ${m.groupValues[2]}")!!.time } catch (_: Exception) { null }
+        }.filter { it < now }.maxOrNull() ?: 0L
         return Schedule.datedLines(c).mapNotNull { l ->
             val m = re.find(l) ?: return@mapNotNull null
             val title = m.groupValues[4].trim()
             if (!isLecture(title)) return@mapNotNull null
             val key = "${m.groupValues[1]} ${m.groupValues[2]}"
             val at = try { full.parse(key)!!.time } catch (_: Exception) { return@mapNotNull null }
-            if (at >= exam) return@mapNotNull null
+            if (at >= exam || at < from) return@mapNotNull null
             val def = if (at < now) "attended" else "upcoming"
             Lec(key, m.groupValues[1], m.groupValues[2], title, st.optString(key, def).ifBlank { def }, at)
         }.sortedBy { it.at }

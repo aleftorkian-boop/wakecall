@@ -101,6 +101,7 @@ class MainActivity : Activity() {
             if (log.length() > 0) Prefs.setPendingReviews(app, listOf(log.getJSONObject(log.length() - 1).optLong("t")))
         }
         if (Prefs.pendingReviews(app).isNotEmpty()) Thread { Manager.retryPending(app); runOnUiThread { render() } }.start()
+        Thread { Mind.check(app); Mind.housekeeping(app); runOnUiThread { if (!isFinishing) render() } }.start()
         // Plan the day once, if no wake-up call did it (from 9:00).
         if (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) >= 9 &&
             Prefs.dayPlanned(app) != SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
@@ -562,6 +563,8 @@ class MainActivity : Activity() {
                 Thread { Brain.planDayIfNeeded(app, force = true); runOnUiThread { render() } }.start()
             })
 
+        selfCards()
+
         val log = Prefs.changes(this)
         if (log.length() > 0) {
             val rows = mutableListOf<View>(section("Changes by Athena"))
@@ -581,6 +584,40 @@ class MainActivity : Activity() {
         cardOf(section("Claude chat bridge"),
             row("Send report to Claude", "Share") { shareReport() },
             row("Import update from Claude", "Paste") { importUpdate() })
+    }
+
+    /** Self-check (do all parts agree?) and what she's teaching herself. */
+    private fun selfCards() {
+        val iss = Mind.issues(this)
+        val rows = mutableListOf<View>(section("Self-check", "Check now") {
+            Mind.check(this); render()
+            Toast.makeText(this, "Checked: ${Mind.issues(this).size} open", Toast.LENGTH_SHORT).show()
+        })
+        if (iss.isEmpty()) rows.add(note("Schedule, plan, calls and tasks agree."))
+        iss.take(4).forEach { rows.add(note("• ${it.text}")) }
+        if (iss.size > 4) rows.add(note("+ ${iss.size - 4} more"))
+        rows.add(row("Fixed by herself", "${Prefs.fixes(this).lines().count { it.isNotBlank() }} ›") {
+            AlertDialog.Builder(this).setTitle("Fixed by herself").setMessage(Prefs.fixes(this).ifBlank { "Nothing yet." })
+                .setPositiveButton("OK", null).show()
+        })
+        cardOf(*rows.toTypedArray())
+
+        val ls = Mind.lessons(this).filter { it.optString("s") == "trial" || it.optString("s") == "kept" }
+        val l = mutableListOf<View>(section("What Athena is learning"))
+        if (ls.isEmpty()) l.add(note("She reviews her own week on Sunday evening and picks up to 3 lessons to try."))
+        ls.forEach { o ->
+            l.add(row((if (o.optString("s") == "trial") "Trying: " else "Kept: ") + o.optString("r"), "Undo") {
+                AlertDialog.Builder(this).setTitle("Drop this lesson?").setMessage(o.optString("r") + "\n\nWhy: " + o.optString("w").ifBlank { "—" })
+                    .setPositiveButton("Drop it") { _, _ -> Mind.undoLesson(this, o.optLong("id")); render() }
+                    .setNegativeButton("Keep", null).show()
+            })
+        }
+        l.add(row("Her review of herself", "Open ›") {
+            AlertDialog.Builder(this).setTitle("Athena on Athena")
+                .setMessage(Prefs.selfReview(this).ifBlank { "The first one comes on Sunday evening." } + "\n\n" + Mind.slipsText(this))
+                .setPositiveButton("OK", null).show()
+        })
+        cardOf(*l.toTypedArray())
     }
 
     private fun shareReport() {
@@ -754,7 +791,8 @@ class MainActivity : Activity() {
             row("Time", "%02d:%02d".format(Prefs.wakeHour(this), Prefs.wakeMin(this))) {
                 TimePickerDialog(this, { _, h, m -> Prefs.setWakeTime(this, h, m); reschedule() },
                     Prefs.wakeHour(this), Prefs.wakeMin(this), true).show()
-            }
+            },
+            switchRow("Morning guilt push", "Opens with what already went wrong and what staying in bed costs", Prefs.guiltOn(this)) { on -> Prefs.setGuiltOn(this, on) }
         )
 
         cardOf(

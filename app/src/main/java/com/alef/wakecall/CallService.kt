@@ -26,14 +26,18 @@ class CallService : Service() {
         private const val ACTION_START = "start"
         private const val ACTION_NAG = "nag"
         private const val ACTION_UNNAG = "unnag"
+        private const val ACTION_BURST = "burst"
         private const val FG_ID = 43
         private const val NAG_ID = 44
         private const val CH = "active_call_v1"
+        const val BURST_MS = 5_000L
         @Volatile var running = false
 
         fun start(c: Context) = send(c, ACTION_START, true)
         fun nag(c: Context) { if (running) send(c, ACTION_NAG, false) }
         fun unnag(c: Context) { if (running) send(c, ACTION_UNNAG, false) }
+        /** A few seconds of alarm, then quiet again so he can be heard. */
+        fun burst(c: Context) { if (running) send(c, ACTION_BURST, false) }
         fun stop(c: Context) { try { c.stopService(Intent(c, CallService::class.java)) } catch (_: Exception) { } }
 
         private fun send(c: Context, action: String, foreground: Boolean) {
@@ -55,6 +59,7 @@ class CallService : Service() {
             ACTION_START -> goForeground()
             ACTION_NAG -> startNag()
             ACTION_UNNAG -> stopNag()
+            ACTION_BURST -> burstAlarm()
         }
         return START_NOT_STICKY
     }
@@ -91,9 +96,26 @@ class CallService : Service() {
         }
     }
 
+    private fun burstAlarm() {
+        if (nagging || alarm != null) return
+        playAlarm()
+        h.postDelayed({ if (!nagging) silence() }, BURST_MS)
+    }
+
+    private fun silence() {
+        try { alarm?.stop(); alarm?.release() } catch (_: Exception) { }
+        alarm = null
+    }
+
     private fun startNag() {
         if (nagging) return
         nagging = true
+        silence() // a burst may be playing
+        playAlarm()
+        h.postDelayed(loop, 2_000)
+    }
+
+    private fun playAlarm() {
         try {
             val am = getSystemService(AudioManager::class.java)
             am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
@@ -105,7 +127,6 @@ class CallService : Service() {
                 isLooping = true; prepare(); start()
             }
         } catch (_: Exception) { }
-        h.postDelayed(loop, 2_000)
     }
 
     /** Full-screen "come back" alert — shows over the lock screen and turns the screen on. */
@@ -130,8 +151,7 @@ class CallService : Service() {
     private fun stopNag() {
         nagging = false
         h.removeCallbacksAndMessages(null)
-        try { alarm?.stop(); alarm?.release() } catch (_: Exception) { }
-        alarm = null
+        silence()
         try { getSystemService(NotificationManager::class.java).cancel(NAG_ID) } catch (_: Exception) { }
     }
 
