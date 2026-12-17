@@ -128,12 +128,13 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         }
         root.addView(TextView(this).apply {
             text = "Athena"; setTextColor(Color.WHITE); textSize = 34f; gravity = Gravity.CENTER
-            if (mode == Scheduler.MODE_WAKE) EscapeHatch.attach(this) { hangUp(byClaude = false) }
+            holdTargets.add(this)
         })
         status = TextView(this).apply {
             text = "Connecting…"; setTextColor(Color.parseColor("#80CBC4")); textSize = 16f
             gravity = Gravity.CENTER; setPadding(0, 8, 0, 24)
         }
+        holdTargets.add(status)
         root.addView(status)
         meter = TextView(this).apply {
             setTextColor(Color.parseColor("#5F6368")); textSize = 12f; gravity = Gravity.CENTER
@@ -156,6 +157,9 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
         if (mode == Scheduler.MODE_WAKE) hang.visibility = android.view.View.GONE
         root.addView(hang, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 170).apply { topMargin = 24 })
         setContentView(root)
+        if (mode == Scheduler.MODE_WAKE) hatch = EscapeHatch(this, { holdTargets },
+            onCount = { n -> if (!ended) status.text = if (n > 0) "Keep holding… $n" else "" },
+            onEscape = { hangUp(byClaude = false) })
         val tap = android.view.View.OnClickListener { if (speaking) interrupt() }
         root.setOnClickListener(tap)
         scroll.setOnClickListener(tap)
@@ -171,6 +175,14 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (cloud) voice.start()
         tts = TextToSpeech(this, this)
+    }
+
+    private val holdTargets = mutableListOf<android.view.View>()
+    private var hatch: EscapeHatch? = null
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        hatch?.touch(ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onInit(result: Int) {
@@ -469,7 +481,7 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (mode == Scheduler.MODE_WAKE) {
-            Toast.makeText(this, "Nice try. Hold 'hang up'.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Back doesn't work here. Hold \"Athena\" for 3 seconds.", Toast.LENGTH_SHORT).show()
         } else {
             hangUp(byClaude = false)
         }

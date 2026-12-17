@@ -175,7 +175,7 @@ class LiveCallActivity : Activity() {
         root.addView(TextView(this).apply {
             text = "ATHENA"; textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             letterSpacing = 0.25f; typeface = android.graphics.Typeface.DEFAULT_BOLD
-            if (mode == Scheduler.MODE_WAKE) EscapeHatch.attach(this) { endReason = "you held Athena to escape"; hangUp(normal = false) }
+            holdTargets.add(this)
         })
         timerView = TextView(this).apply {
             text = when (mode) {
@@ -226,6 +226,7 @@ class LiveCallActivity : Activity() {
             override fun onViewAttachedToWindow(v: android.view.View) { breathe.start() }
             override fun onViewDetachedFromWindow(v: android.view.View) { breathe.cancel() }
         })
+        holdTargets.add(avatar)
         middle.addView(avatar, android.widget.FrameLayout.LayoutParams(dp(230), dp(230), Gravity.CENTER))
         log = TextView(this).apply { setTextColor(Color.parseColor("#E8EAED")); textSize = 16f; setLineSpacing(0f, 1.2f) }
         scroll = ScrollView(this).apply {
@@ -260,7 +261,8 @@ class LiveCallActivity : Activity() {
         if (mode == Scheduler.MODE_WAKE) {
             // Morning calls: no hang-up button. Claude ends the call once you're awake.
             root.addView(TextView(this).apply {
-                text = "Athena hangs up when you're awake"; textSize = 13f
+                text = "Athena hangs up when you're awake\nEmergency exit: hold the owl for 3 seconds"; textSize = 13f
+                holdTargets.add(this)
                 setTextColor(Color.parseColor("#7A818B")); gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(76)))
         } else {
@@ -272,6 +274,23 @@ class LiveCallActivity : Activity() {
             root.addView(hang, LinearLayout.LayoutParams(dp(76), dp(76)))
         }
         setContentView(root)
+        if (mode == Scheduler.MODE_WAKE) hatch = EscapeHatch(this, { holdTargets },
+            onCount = { n -> if (!ended) status.text = if (n > 0) "Keep holding… $n" else "" },
+            onEscape = {
+                if (!ended) {
+                    endReason = "you held Athena to escape"
+                    if (!test) Mind.slip(this, "he escaped the wake-up call")
+                    hangUp(normal = false)
+                }
+            })
+    }
+
+    private val holdTargets = mutableListOf<android.view.View>()
+    private var hatch: EscapeHatch? = null
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        hatch?.touch(ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     /** Speaker on/off; when off (phone at the ear) the proximity sensor turns the screen off. */
@@ -670,6 +689,7 @@ class LiveCallActivity : Activity() {
 
     private fun stopAudio() {
         CallService.stop(this)
+        hatch?.cancel()
         releaseProximity()
         try { mic?.stop() } catch (_: Exception) { }
         try { player?.release() } catch (_: Exception) { }
@@ -719,7 +739,7 @@ class LiveCallActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (mode == Scheduler.MODE_WAKE) Toast.makeText(this, "Nice try. Hold 'hang up'.", Toast.LENGTH_SHORT).show()
+        if (mode == Scheduler.MODE_WAKE) Toast.makeText(this, "Back doesn't work here. Hold the owl for 3 seconds.", Toast.LENGTH_SHORT).show()
         else { endReason = "you pressed back"; hangUp(normal = false) }
     }
 
