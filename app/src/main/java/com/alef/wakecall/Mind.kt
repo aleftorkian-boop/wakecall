@@ -129,7 +129,7 @@ object Mind {
 
     /** One thing only he can answer; each is asked at most once a day. Claude chat's question goes first. */
     fun question(c: Context, mode: String): String {
-        if (mode == Scheduler.MODE_WAKE || Manager.isSpar(c, mode)) return ""
+        if (mode == Scheduler.MODE_WAKE || Manager.isSpar(c, mode) || Prefs.currentReason(c).contains("follow-up")) return ""
         val asked = try { JSONObject(Prefs.askedIssues(c)) } catch (_: Exception) { JSONObject() }
         val now = System.currentTimeMillis()
         fun free(k: String) = now - asked.optLong(k, 0L) > 20 * 3_600_000L

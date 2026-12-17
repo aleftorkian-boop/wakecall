@@ -585,7 +585,8 @@ class LiveCallActivity : Activity() {
         if (mode == Scheduler.MODE_CALL && !bye) {
             sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
                 "He called you and hasn't said goodbye. Keep talking with him; end only after he says bye or asks you to hang up."))
-        } else if (mode != Scheduler.MODE_WAKE && mode != Scheduler.MODE_CALL && !busy && userTurns < 4 && elapsed < 150_000L) {
+        } else if (mode != Scheduler.MODE_WAKE && mode != Scheduler.MODE_CALL && !busy && userTurns < 4 && elapsed < 150_000L &&
+            !(Prefs.currentReason(this).contains("follow-up") && realReplies() > 0)) { // "still up?" needs one real answer, no more
             sendToolResponse(w, id, name, JSONObject().put("ok", false).put("error",
                 if (Manager.isSpar(this@LiveCallActivity, mode))
                     "Too early: finish the sparring format (his heading, then the questions one at a time, then the score). " +
