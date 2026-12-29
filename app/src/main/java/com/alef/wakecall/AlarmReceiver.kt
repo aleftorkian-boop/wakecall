@@ -35,9 +35,27 @@ class AlarmReceiver : BroadcastReceiver() {
                 // Daily wake-up, or a snooze of a one-off wake-up call. Stale alarms never ring once that is switched off.
                 if (!Prefs.wakeEnabled(c) && !Prefs.oneOffWake(c)) return
                 if (Prefs.wakeEnabled(c)) Scheduler.scheduleWake(c)
-                Calls.ring(c, Scheduler.MODE_WAKE)
+                wakeUp(c)
             }
         }
+    }
+
+    /**
+     * A sleeping phone often needs a few seconds to get its connection back. Wait up to 12 s for it,
+     * so he gets the real talk when there is internet, and the offline alarm only when there really isn't.
+     */
+    private fun wakeUp(c: Context, followUp: Boolean = false) {
+        val app = c.applicationContext
+        val pending = goAsync()
+        Thread {
+            try {
+                var n = 0
+                while (!Offline.online(app) && n++ < 12) Thread.sleep(1000)
+                if (!followUp) Calls.ring(app, Scheduler.MODE_WAKE)
+                else if (Offline.online(app)) RingActivity.showIncoming(app, Scheduler.MODE_PLANNED, false)
+                else OfflineAlarmActivity.show(app, followUp = true, test = false)
+            } finally { pending.finish() }
+        }.start()
     }
 
     private fun quiet(c: Context) = System.currentTimeMillis() < Prefs.quietUntil(c)
@@ -88,8 +106,7 @@ class AlarmReceiver : BroadcastReceiver() {
         if (followUp) {
             if (Calls.blocked(c, wake = true)) return
             Prefs.setCurrentReason(c, reason)
-            if (!Offline.online(c)) OfflineAlarmActivity.show(c, followUp = true, test = false)
-            else RingActivity.showIncoming(c, Scheduler.MODE_PLANNED, false)
+            wakeUp(c, followUp = true)
             return
         }
         if (wake) {
@@ -104,7 +121,7 @@ class AlarmReceiver : BroadcastReceiver() {
             Prefs.setCurrentReason(c, reason)
             Prefs.setOneOffWake(c, true)
             Prefs.setSnoozes(c, 0)
-            Calls.ring(c, Scheduler.MODE_WAKE)
+            wakeUp(c)
             return
         }
         if (Logic.ringsDirectly(reason)) {

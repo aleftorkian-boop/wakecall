@@ -44,7 +44,9 @@ object LocalBrain {
     private fun dir(c: Context) = File(c.getExternalFilesDir(null), "models")
     fun file(c: Context) = File(dir(c), NAME)
     private fun part(c: Context) = File(dir(c), "$NAME.part")
-    fun installed(c: Context) = file(c).length() > MIN_BYTES
+    private fun there(c: Context) = file(c).length() > MIN_BYTES
+    /** Also finishes a download that completed while nobody was looking. */
+    fun installed(c: Context) = there(c) || (Prefs.gemmaDownload(c) != 0L && state(c) == "Ready")
 
     // ---------- download ----------
 
@@ -71,7 +73,7 @@ object LocalBrain {
 
     /** One line for settings; also finishes a completed download. */
     fun state(c: Context): String {
-        if (installed(c)) return "Ready"
+        if (there(c)) return "Ready"
         val id = Prefs.gemmaDownload(c)
         if (id == 0L) return "Not installed (2.6 GB)"
         return try {

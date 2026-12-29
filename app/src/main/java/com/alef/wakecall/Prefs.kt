@@ -75,9 +75,9 @@ object Prefs {
     } catch (_: Exception) { emptyList() }
     fun setPlannedCalls(c: Context, l: List<Pair<Long, String>>) {
         fun prot(w: String) = w.startsWith("You asked: ") || w.startsWith("Auto: ")
-        // Merge calls < 10 min apart (keep the protected one), never drop his own/auto calls, max 8 total.
+        // Merge calls < 10 min apart (a wake-up always wins, then the protected one), never drop his own/auto calls, max 8 total.
         val merged = mutableListOf<Pair<Long, String>>()
-        for (call in l.sortedWith(compareBy<Pair<Long, String>> { !prot(it.second) }.thenBy { it.first })) {
+        for (call in l.sortedWith(compareBy<Pair<Long, String>> { !it.second.contains("wake", true) }.thenBy { !prot(it.second) }.thenBy { it.first })) {
             if (merged.none { kotlin.math.abs(it.first - call.first) < 10 * 60_000L }) merged.add(call)
         }
         val mine = merged.filter { prot(it.second) }

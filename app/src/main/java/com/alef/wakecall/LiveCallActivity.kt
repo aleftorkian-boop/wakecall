@@ -252,7 +252,7 @@ class LiveCallActivity : Activity() {
             setOn(captionsBtn, show)
         }
         // Not a good moment to talk: go on in writing. Wake-up calls don't have this.
-        if (mode != Scheduler.MODE_WAKE) callButton(row, "⌨", "Text") { toText() }
+        if (mode != Scheduler.MODE_WAKE && !Prefs.currentReason(this).contains("follow-up")) callButton(row, "⌨", "Text") { toText() }
         root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { bottomMargin = dp(36) })
 

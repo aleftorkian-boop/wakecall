@@ -46,7 +46,7 @@ class ReviewActivity : Activity() {
 
     private lateinit var progress: TextView; private lateinit var soundBtn: TextView
     private lateinit var owl: OwlView; private lateinit var state: TextView; private lateinit var caption: TextView
-    private lateinit var card: LinearLayout; private lateinit var buttons: LinearLayout; private lateinit var hint: TextView
+    private lateinit var card: LinearLayout; private lateinit var buttons: LinearLayout; private lateinit var hint: TextView; private lateinit var undoBtn: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,7 +88,8 @@ class ReviewActivity : Activity() {
         p.addView(hint, lp(top = 14))
         buttons = LinearLayout(this)
         p.addView(buttons, lp(top = 8))
-        p.addView(Ui.text(this, "Undo last", 15f, Ui.SUB).apply { gravity = Gravity.CENTER; minHeight = dp(44); setOnClickListener { goBack() } }, lp(top = 2))
+        undoBtn = Ui.text(this, "Undo last", 15f, Ui.SUB).apply { gravity = Gravity.CENTER; minHeight = dp(44); setOnClickListener { goBack() } }
+        p.addView(undoBtn, lp(top = 2))
     }
 
     private fun render() {
@@ -145,6 +146,7 @@ class ReviewActivity : Activity() {
         val s = take(key)
         if (s.error.isNotBlank()) { note = s.error; render(); return }
         live?.cutIn("[He tapped the screen: ${s.outcome?.let { mark(it) } ?: key.replace('_', ' ')}. Don't comment on it. ${flow.brief()}]")
+        newTurn = true
         if (voice == Voice.TAP) sayByPhone()
     }
 
@@ -340,7 +342,8 @@ LANGUAGE: ${if (Prefs.lang(this).startsWith("fa")) "Persian, colloquial" else if
     private fun done() {
         if (saved) return
         saved = true
-        main.postDelayed({ if (saved && !isDestroyed) store() }, 6_000) // time for "Undo last"
+        main.postDelayed({ if (saved && !isDestroyed) { store(); undoBtn.visibility = View.INVISIBLE } }, 6_000) // time for "Undo last"
+        main.postDelayed({ if (flow.finished) closeVoiceWhenQuiet() }, 12_000) // if her last line never comes
     }
 
     private var stored = false

@@ -26,6 +26,7 @@ import java.util.Locale
 class AssistActivity : Activity() {
 
     private lateinit var body: LinearLayout
+    private lateinit var scroll: android.widget.ScrollView
     private lateinit var input: EditText
     private lateinit var inputRow: View
     private var reply: Talk.Reply? = null
@@ -39,7 +40,9 @@ class AssistActivity : Activity() {
         setShowWhenLocked(true)
         val panel = Ui.sheet(this)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        panel.addView(body)
+        // Shrinks and scrolls when the keyboard is open or the answer is long.
+        scroll = android.widget.ScrollView(this).apply { addView(body); isVerticalScrollBarEnabled = false }
+        panel.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         inputRow = buildInput()
         panel.addView(inputRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
     }
@@ -116,6 +119,7 @@ class AssistActivity : Activity() {
             chip("Tomorrow") { reply = Talk.Reply(Answers.forDay(context, 1)); render() }
             chip(if (Prefs.callStop(context) == Calls.ON) "Stop calls" else "Calls: off") { stopCalls(this@AssistActivity) { render() } }
         })
+        if (reply != null) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun full(h: Int) = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(h))

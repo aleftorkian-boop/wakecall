@@ -140,8 +140,8 @@ class RingActivity : Activity() {
             row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         action("📞", if (mode == Scheduler.MODE_WAKE && !test) "Snooze" else "Decline", "#E5484D", 135f) { decline() }
-        // Not a good moment to talk? Same thing in writing. Wake-up calls don't have this.
-        if (mode != Scheduler.MODE_WAKE) action("⌨", "Text", "#3F338F", 0f) { toText() }
+        // Not a good moment to talk? Same thing in writing. Wake-ups and "still up?" don't have this.
+        if (mode != Scheduler.MODE_WAKE && !Prefs.currentReason(this).contains("follow-up")) action("⌨", "Text", "#3F338F", 0f) { toText() }
         action("📞", "Answer", "#2E9D5B", 0f) { answer() }
         root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         setContentView(root)
@@ -207,7 +207,6 @@ class RingActivity : Activity() {
         val why = Prefs.currentReason(this)
         val opener = if (why.isBlank()) "Fine, in writing. What are you on right now?"
             else Logic.nudgeText(why.removePrefix(Watchdog.TAG).substringBefore(" SURPRISE"))
-        // "Still up?" answered in writing counts: he is awake enough to type.
         startActivity(Intent(this, if (why.startsWith("Evening review: ")) ReviewActivity::class.java else ManagerChatActivity::class.java)
             .putExtra("opener", opener).putExtra("quiet", true))
         finish()

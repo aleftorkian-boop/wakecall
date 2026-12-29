@@ -30,11 +30,13 @@ object Nudge {
 
     /** review = opens the face-to-face review instead of the chat. */
     fun send(c: Context, why: String, review: Boolean = false, body: String = "") {
+        val n = if (review) Review.count(c) else 0
+        // Nothing to go over: just ask about tomorrow, in the chat.
+        if (review && n == 0) { send(c, why, body = "Anything new for tomorrow?"); return }
         val reason = Logic.cleanReason(why)
         val spar = reason.startsWith("Spar:", ignoreCase = true)
         val text = body.ifBlank { if (review) {
-            val n = Review.count(c)
-            if (n == 0) "Evening review: anything new for tomorrow?" else "$n thing${if (n > 1) "s" else ""} to go over before tomorrow. About a minute."
+            "$n thing${if (n > 1) "s" else ""} to go over before tomorrow. About a minute."
         } else Logic.nudgeText(why) }
         val callLater = !Calls.blocked(c, wake = false)
         Prefs.setNudge(c, JSONObject().put("why", reason).put("at", System.currentTimeMillis()).put("review", review).toString())
