@@ -184,6 +184,7 @@ class BrainService : Service() {
                 samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0), maxOutputToken = 80))
                 .use { it.sendMessage(d.getString("text") ?: "").toString() }
         } catch (t: Throwable) { error = (gpuError + "\n" + (t.message ?: t.javaClass.simpleName)).trim().take(600); "" }
+        if (error.isNotBlank()) android.util.Log.w("AthenaGemma", error)
         try { back?.send(Message.obtain(null, 2).apply { data = Bundle().apply { putString("text", text); if (error.isNotBlank()) putString("error", error) } }) } catch (_: Exception) { }
     }
 
