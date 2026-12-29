@@ -6,7 +6,7 @@ adb install -r app.apk || exit 1
 for p in RECORD_AUDIO POST_NOTIFICATIONS READ_CALENDAR; do adb shell pm grant $P android.permission.$p; done
 python3 prefs.py > wakecall.xml
 D=/data/data/$P/shared_prefs; adb shell mkdir -p $D; adb push wakecall.xml $D/wakecall.xml; U=$(adb shell stat -c %u /data/data/$P | tr -d '\r'); adb shell chown -R $U:$U $D; adb shell restorecon -R /data/data/$P
-adb shell svc wifi disable; adb shell svc data disable; sleep 4
+adb shell settings put global animator_duration_scale 0; adb shell svc wifi disable; adb shell svc data disable; sleep 4
 adb logcat -c
 $A/.MainActivity; sleep 5; shot 1_home
 adb shell input keyevent HOME; sleep 1
@@ -28,6 +28,8 @@ ask(){ tap "Type to Athena"; sleep 1; adb shell input text "$(echo "$1" | sed 's
 ask "move the cover draft to friday 2pm"; for i in $(seq 1 14); do sleep 5; dump; grep -q 'Move it' u.xml && { echo "GEMMA OK after $((i*5)) s"; break; }; done; shot 4_gemma; grep -oE 'text="[^"]{3,}"' u.xml | head -20
 tap "Yes"; sleep 1; shot 5_moved
 ask "remind me to buy a sim card on saturday at 5"; for i in $(seq 1 12); do sleep 2; dump; grep -q 'Add this' u.xml && { echo "SECOND after $((i*2)) s"; break; }; done; shot 6_add
+echo "--- chat"; adb shell cat $D/wakecall.xml | grep -oE '"mgrChat">[^<]*' | sed "s/&quot;/\"/g"
+adb logcat -d | grep -E "litert|BrainService|tflite" | grep -iE "gpu|cpu|error|creat" | head -12
 adb shell ps -A | grep wakecall
 adb shell input keyevent BACK; adb shell input keyevent BACK
 $A/.ReviewActivity; sleep 4; shot 7_review; tap "Not done"; sleep 2; shot 8_when; tap "Tomorrow"; sleep 2; tap "Done"; sleep 2; shot 9_plan; tap "Still good"; sleep 2; shot 10_done; sleep 7
@@ -40,5 +42,4 @@ adb shell am broadcast -n $P/.AlarmReceiver --es mode routine_review; sleep 3; a
 adb shell dumpsys alarm | grep -A3 "$P" | grep -iE 'origWhen|RTC_WAKEUP' | head -8
 echo "--- prefs"; adb shell cat $D/wakecall.xml | grep -oE '"(planned|tasks|nudge|reviewedDay)">[^<]*' | cut -c1-600
 echo "--- crashes"; adb logcat -d | grep -E 'FATAL EXCEPTION|AndroidRuntime|Fatal signal|am_crash|ANR in' | head -30
-adb logcat -d | grep -iE 'litert|gemma' | grep -iE 'error|fail' | head -8
 exit 0
