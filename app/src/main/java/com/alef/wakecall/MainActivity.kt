@@ -292,7 +292,7 @@ class MainActivity : Activity() {
 
         // Later calls
         if (upcoming.size > 1) cardOf(*(listOf<View>(section("Later")) + upcoming.drop(1).take(3).map { (t, why) ->
-            row(timeFmt.format(Date(t)), why.removePrefix(Report.ASKED).removePrefix(Report.AUTO)) {}
+            row(timeFmt.format(Date(t)), Logic.cleanReason(why)) {}
         }).toTypedArray())
 
         // Study: one next thing + where he stands (not the whole mountain)
@@ -416,7 +416,7 @@ class MainActivity : Activity() {
                 addView(View(this@MainActivity).apply { setBackgroundColor(Color.parseColor("#22FFFFFF")) },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply { topMargin = dp(16) })
                 val callLine = if (next == null) "No call planned"
-                    else "Next call  ${timeFmt.format(Date(next.first))}  ·  " + next.second.removePrefix(Report.ASKED).removePrefix(Report.AUTO)
+                    else "Next call  ${timeFmt.format(Date(next.first))}  ·  " + Logic.cleanReason(next.second)
                 addView(text("☎  $callLine", 13.5f, Color.parseColor("#D6D3F5")).apply {
                     setPadding(0, dp(12), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                 })
@@ -467,6 +467,10 @@ class MainActivity : Activity() {
 
     /** Things that need him: settings change requests and calls waiting for internet. */
     private fun alerts() {
+        if (Prefs.callStop(this) != Calls.ON) cardOf(section("Calls are stopped"),
+            row(Calls.label(this), "Change") { AssistActivity.stopCalls(this) { render() } })
+        val toReview = Review.count(this)
+        if (toReview > 0) cardOf(row("Review with Athena", "$toReview to go over ›") { startActivity(Intent(this, ReviewActivity::class.java)) })
         Prefs.pendingUpdate(this).takeIf { it.isNotBlank() }?.let { raw ->
             val p = Report.parse(Report.MARK + raw)
             if (p != null) cardOf(section("Athena wants to change"), note(p.summary),
@@ -541,7 +545,7 @@ class MainActivity : Activity() {
         val upcoming = upcomingCalls()
         cardOf(*(listOf<View>(section("Coming up")) + if (upcoming.isEmpty())
             listOf(note("Nothing planned. Athena plans calls after each conversation."))
-        else upcoming.map { (t, why) -> row(timeFmt.format(Date(t)), why.removePrefix(Report.ASKED).removePrefix(Report.AUTO)) {} }).toTypedArray())
+        else upcoming.map { (t, why) -> row(timeFmt.format(Date(t)), Logic.cleanReason(why)) {} }).toTypedArray())
 
         cardOf(
             row("Call history", "${Prefs.callLog(this).length()} calls ›") {
@@ -674,7 +678,7 @@ class MainActivity : Activity() {
     }
 
     private fun nextWake(): Long? {
-        if (!Prefs.wakeEnabled(this)) return null
+        if (!Prefs.wakeEnabled(this) || Calls.blocked(this, true)) return null
         val t = java.util.Calendar.getInstance().apply {
             set(java.util.Calendar.HOUR_OF_DAY, Prefs.wakeHour(this@MainActivity))
             set(java.util.Calendar.MINUTE, Prefs.wakeMin(this@MainActivity))
@@ -687,10 +691,9 @@ class MainActivity : Activity() {
     private fun upcomingCalls(): List<Pair<Long, String>> {
         val l = mutableListOf<Pair<Long, String>>()
         nextWake()?.let { l.add(it to "Wake-up call") }
-        if (Prefs.plannedEnabled(this)) {
-            val now = System.currentTimeMillis()
-            l.addAll(Prefs.plannedCalls(this).filter { it.first > now }.map { it.first to it.second.ifBlank { "Check-in" } })
-        }
+        val now = System.currentTimeMillis()
+        l.addAll(Prefs.plannedCalls(this).filter { it.first > now && Calls.wanted(this, it.second) && !Calls.blocked(this, it.second.contains("wake", true)) }
+            .map { it.first to it.second.ifBlank { "Check-in" } })
         return l.sortedBy { it.first }.take(6)
     }
 
@@ -785,6 +788,25 @@ class MainActivity : Activity() {
         content.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
 
         cardOf(
+            section("Calls"),
+            row("All calls", Calls.label(this)) { AssistActivity.stopCalls(this) { render() } },
+            row("What can ring now", if (Calls.canRing(this).isEmpty()) "Nothing" else "${Calls.canRing(this).size} thing(s)") {
+                AlertDialog.Builder(this).setTitle("What can ring now")
+                    .setMessage(Calls.canRing(this).joinToString("\n") { "• $it" }.ifBlank { "Nothing. Texts still arrive." }).setPositiveButton("OK", null).show()
+            }
+        )
+
+        cardOf(
+            section("Without internet"),
+            row("Wake-up lines in her voice", "${WakeLines.recorded(this)} of ${Logic.WAKE_LINES.size}") { recordLines() },
+            row("Test the offline alarm", "In 10 s") {
+                Scheduler.testIn(this, Scheduler.MODE_OFFLINE_TEST, 10)
+                Toast.makeText(this, "Lock the phone. It will be loud.", Toast.LENGTH_LONG).show()
+            },
+            row("Offline brain (Gemma)", LocalBrain.state(this)) { gemma() }
+        )
+
+        cardOf(
             switchRow("Wake-up call", "Talks first until you're up, then plans your day", Prefs.wakeEnabled(this)) { on ->
                 Prefs.setWakeEnabled(this, on); Scheduler.cancelSnooze(this); reschedule()
             },
@@ -796,10 +818,10 @@ class MainActivity : Activity() {
         )
 
         cardOf(
-            switchRow("Calls planned by Athena", "Follow-ups at the right time, with a reason", Prefs.plannedEnabled(this)) { on ->
+            switchRow("Check-ins from Athena", "A text first; she rings only if you ignore it for 10 min. Calls you asked for always ring", Prefs.plannedEnabled(this)) { on ->
                 Prefs.setPlannedEnabled(this, on); reschedule()
             },
-            switchRow("Random surprise check-ins", "Extra calls at unpredictable times", Prefs.checkEnabled(this)) { on ->
+            switchRow("Random check-ins", "Extra texts at unpredictable times", Prefs.checkEnabled(this)) { on ->
                 Prefs.setCheckEnabled(this, on); reschedule()
             },
             row("Allowed hours", "%02d:00–%02d:00 · ${Prefs.checksPerDay(this)} random/day".format(Prefs.checkStart(this), Prefs.checkEnd(this))) {
@@ -845,14 +867,14 @@ class MainActivity : Activity() {
                     .setPositiveButton("Close", null).show()
             },
             row("Side-key assistant", "Set Athena") {
-                Toast.makeText(this, "Pick Athena as Digital assistant app, then set Side key → Press and hold → Digital assistant.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Pick Athena as Digital assistant app, then set Side key → Press and hold → Digital assistant. Holding it opens the quick sheet.", Toast.LENGTH_LONG).show()
                 tryStart(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
             }
         )
 
         cardOf(
             section("Secretary routine"),
-            switchRow("Evening review", "Daily: what got done, tomorrow's plan", Prefs.reviewOn(this)) { on ->
+            switchRow("Evening review", "A text first; skipped if you already did it with her", Prefs.reviewOn(this)) { on ->
                 Prefs.setReviewOn(this, on); reschedule() },
             row("Review time", Prefs.reviewTime(this)) { pickTime(Prefs.reviewTime(this)) { Prefs.setReviewTime(this, it); reschedule() } },
             switchRow("Sunday week planning", "Plans next week with you", Prefs.weekPlanOn(this)) { on ->
@@ -906,6 +928,47 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "Test call in ~1 min. Lock your phone.", Toast.LENGTH_LONG).show()
             }
         })
+    }
+
+    private fun recordLines() {
+        if (WakeLines.recorded(this) == Logic.WAKE_LINES.size) { Toast.makeText(this, "All recorded. Tomorrow's own line is added every evening.", Toast.LENGTH_LONG).show(); return }
+        if (Prefs.geminiKey(this).isBlank() || !Offline.online(this)) { Toast.makeText(this, "Needs internet and the Gemini key", Toast.LENGTH_LONG).show(); return }
+        Toast.makeText(this, "Recording. This takes a minute or two…", Toast.LENGTH_LONG).show()
+        val app = applicationContext
+        Thread {
+            val n = WakeLines.refresh(app, all = true)
+            runOnUiThread {
+                val have = WakeLines.recorded(app)
+                Toast.makeText(app, if (have == Logic.WAKE_LINES.size) "All $have lines are recorded" else "Recorded $n now, $have in total. The free limit is used up for now; the rest follows by itself", Toast.LENGTH_LONG).show()
+                if (!isDestroyed) render()
+            }
+        }.start()
+    }
+
+    private fun gemma() {
+        val st = LocalBrain.state(this)
+        when {
+            LocalBrain.installed(this) -> AlertDialog.Builder(this).setTitle("Offline brain").setMessage("Gemma is ready. Athena uses it only when Claude can't be reached. It takes 2.6 GB.")
+                .setPositiveButton("Test it") { _, _ -> testGemma() }.setNeutralButton("Delete") { _, _ -> LocalBrain.delete(this); render() }.setNegativeButton("Close", null).show()
+            st.startsWith("Downloading") || st.startsWith("Waiting") || st.startsWith("Starting") ->
+                AlertDialog.Builder(this).setTitle("Offline brain").setMessage(st).setPositiveButton("OK") { _, _ -> render() }
+                    .setNeutralButton("Stop") { _, _ -> LocalBrain.delete(this); render() }.show()
+            else -> AlertDialog.Builder(this).setTitle("Download Gemma?").setMessage("2.6 GB over Wi-Fi, once. It turns what you type into commands when there is no internet. The app can't use the copy from AI Edge Gallery.")
+                .setPositiveButton("Download") { _, _ -> Toast.makeText(this, LocalBrain.download(this), Toast.LENGTH_LONG).show(); render() }.setNegativeButton("Cancel", null).show()
+        }
+    }
+
+    private fun testGemma() {
+        Toast.makeText(this, "Asking Gemma: \"am I free Thursday at 19:30\"…", Toast.LENGTH_LONG).show()
+        val app = applicationContext
+        Thread {
+            val t0 = System.currentTimeMillis()
+            val j = LocalBrain.command(app, "am I free Thursday at 19:30?")
+            val s = (System.currentTimeMillis() - t0) / 1000.0
+            val r = j?.let { Talk.run(app, it) }
+            runOnUiThread { if (!isDestroyed) AlertDialog.Builder(this).setTitle(if (r == null) "Didn't work" else "Works")
+                .setMessage("Gemma: ${j ?: "no answer"}\nAthena: ${r?.text ?: "–"}\n${"%.1f".format(Locale.US, s)} s (the first time includes loading)").setPositiveButton("OK", null).show() }
+        }.start()
     }
 
     private fun pickTime(cur: String, onSet: (String) -> Unit) {

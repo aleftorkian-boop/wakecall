@@ -10,6 +10,13 @@
         <item name="android:windowBackground">@color/athena_bg</item>
         <item name="android:alertDialogTheme">@style/AthenaDialog</item>
     </style>
+    <!-- Quick sheet and face-to-face review: slide up over whatever is open. -->
+    <style name="AthenaSheet" parent="@style/Athena">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation</item>
+    </style>
     <style name="AthenaDialog" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:colorAccent">#B9B2F5</item>
         <item name="android:colorBackground">#1B1C31</item>

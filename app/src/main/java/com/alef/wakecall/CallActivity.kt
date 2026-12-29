@@ -225,6 +225,16 @@ class CallActivity : Activity(), TextToSpeech.OnInitListener {
     private fun onReply(reply: String) {
         if (ended) return
         if (reply.startsWith("[ERROR]")) {
+            // Nothing works by voice: a wake-up becomes the offline alarm, everything else goes on in writing.
+            if (msgs.count { it.first == "assistant" } == 0) {
+                ended = true
+                try { voice.stop() } catch (_: Exception) { }
+                restoreAudio()
+                if (mode == Scheduler.MODE_WAKE) OfflineAlarmActivity.open(this, test)
+                else startActivity(android.content.Intent(this, ManagerChatActivity::class.java).putExtra("opener",
+                    if (mode == Scheduler.MODE_CALL) "No connection for a voice call. Write to me: I can still read your schedule." else Logic.nudgeText(Prefs.currentReason(this))))
+                finish(); return
+            }
             append(reply)
             speak("I can't reach Claude right now. Check your internet or API key.", "end")
             return

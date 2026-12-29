@@ -28,7 +28,8 @@ class RingActivity : Activity() {
         const val CHANNEL = "incoming_calls_v1"
         const val NOTIF_ID = 42
 
-        fun showIncoming(c: Context, mode: String, test: Boolean) {
+        /** The loud channel for calls and the offline alarm. */
+        fun channel(c: Context) {
             val nm = c.getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL) == null) {
                 val ch = NotificationChannel(CHANNEL, "Incoming Athena calls", NotificationManager.IMPORTANCE_HIGH)
@@ -40,6 +41,12 @@ class RingActivity : Activity() {
                 ch.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 nm.createNotificationChannel(ch)
             }
+        }
+
+        /** Use Calls.ring instead: it respects the stop switch and works offline. */
+        fun showIncoming(c: Context, mode: String, test: Boolean) {
+            val nm = c.getSystemService(NotificationManager::class.java)
+            channel(c)
             val open = Intent(c, RingActivity::class.java)
                 .putExtra("mode", mode)
                 .putExtra("test", test)
@@ -133,6 +140,8 @@ class RingActivity : Activity() {
             row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         action("📞", if (mode == Scheduler.MODE_WAKE && !test) "Snooze" else "Decline", "#E5484D", 135f) { decline() }
+        // Not a good moment to talk? Same thing in writing. Wake-up calls don't have this.
+        if (mode != Scheduler.MODE_WAKE) action("⌨", "Text", "#3F338F", 0f) { toText() }
         action("📞", "Answer", "#2E9D5B", 0f) { answer() }
         root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         setContentView(root)
@@ -188,6 +197,19 @@ class RingActivity : Activity() {
         stopRinging()
         val screen = if (Prefs.geminiKey(this).isNotBlank()) LiveCallActivity::class.java else CallActivity::class.java
         startActivity(Intent(this, screen).putExtra("mode", mode).putExtra("test", test))
+        finish()
+    }
+
+    private fun toText() {
+        if (handled) return
+        handled = true
+        stopRinging()
+        val why = Prefs.currentReason(this)
+        val opener = if (why.isBlank()) "Fine, in writing. What are you on right now?"
+            else Logic.nudgeText(why.removePrefix(Watchdog.TAG).substringBefore(" SURPRISE"))
+        // "Still up?" answered in writing counts: he is awake enough to type.
+        startActivity(Intent(this, if (why.startsWith("Evening review: ")) ReviewActivity::class.java else ManagerChatActivity::class.java)
+            .putExtra("opener", opener).putExtra("quiet", true))
         finish()
     }
 

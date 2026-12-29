@@ -46,6 +46,8 @@ object Report {
         sb.append("\nSCHEDULE\n").append(Schedule.context(c)).append("\n")
         sb.append("\nABSENCES\n").append(absencesText(c)).append("\n")
         sb.append("\nSETTINGS\n").append(settingsSummary(c)).append("\n")
+        sb.append("What can ring now: ${Calls.canRing(c).joinToString("; ").ifBlank { "nothing" }}\n")
+        sb.append("Offline: ${WakeLines.recorded(c)}/${Logic.WAKE_LINES.size} wake-up lines recorded; Gemma ${if (LocalBrain.installed(c)) "installed" else "not installed"}; ${Prefs.later(c).length()} message(s) waiting for internet\n")
         sb.append("\nGOALS\n").append(Study.goalsText(c)).append("\n")
         sb.append("\nMASTER PLAN (from Claude chat)\n").append(Prefs.masterPlan(c).ifBlank { "(none yet)" }).append("\n")
         sb.append("\nSTUDY\n").append(Study.summary(c)).append("\nNext:\n").append(Study.nextText(c, 6)).append("\n")
@@ -151,6 +153,8 @@ object Report {
 
     private fun settingsLines(st: JSONObject): List<String> {
         val out = mutableListOf<String>()
+        if (st.has("calls_off")) out.add(when (st.optString("calls_off")) {
+            "all" -> "Stop ALL calls, wake-ups too"; "keep_wake" -> "Stop all calls except wake-ups"; else -> "Turn calls back on" })
         if (st.has("wake_on")) out.add("Daily wake-up: " + if (st.optBoolean("wake_on")) "on" else "off")
         if (st.has("wake_time")) out.add("Wake-up time: ${st.optString("wake_time")}")
         if (st.has("planned_on")) out.add("Calls planned by Claude: " + if (st.optBoolean("planned_on")) "on" else "off")
@@ -170,6 +174,7 @@ object Report {
 
     private fun applySettings(c: Context, st: JSONObject) {
         val time = Regex("(\\d{1,2}):(\\d{2})")
+        if (st.has("calls_off")) Calls.setStop(c, when (st.optString("calls_off")) { "all" -> Calls.OFF; "keep_wake" -> Calls.ONLY_WAKE; else -> Calls.ON })
         if (st.has("wake_on")) { Prefs.setWakeEnabled(c, st.optBoolean("wake_on")); Scheduler.cancelSnooze(c) }
         time.find(st.optString("wake_time"))?.let { m ->
             Prefs.setWakeTime(c, m.groupValues[1].toInt().coerceIn(0, 23), m.groupValues[2].toInt().coerceIn(0, 59))
@@ -208,6 +213,7 @@ object Report {
 
     /** One line describing all current settings, for the manager. */
     fun settingsSummary(c: Context): String =
+        (if (Prefs.callStop(c) == Calls.ON) "" else "CALLS STOPPED BY HIM (${Calls.label(c)}); ") +
         "daily wake-up ${if (Prefs.wakeEnabled(c)) "on %02d:%02d".format(Prefs.wakeHour(c), Prefs.wakeMin(c)) else "off"}; " +
         "planned calls ${if (Prefs.plannedEnabled(c)) "on" else "off"}; " +
         "random check-ins ${if (Prefs.checkEnabled(c)) "on (${Prefs.checksPerDay(c)}/day)" else "off"}; " +

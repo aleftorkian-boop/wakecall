@@ -31,15 +31,15 @@ object Widgets {
     private fun nextCall(c: Context): Pair<Long, String>? {
         val now = System.currentTimeMillis()
         val l = mutableListOf<Pair<Long, String>>()
-        if (Prefs.wakeEnabled(c)) {
+        if (Prefs.wakeEnabled(c) && !Calls.blocked(c, true)) {
             val t = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, Prefs.wakeHour(c)); set(Calendar.MINUTE, Prefs.wakeMin(c)); set(Calendar.SECOND, 0)
                 if (timeInMillis < now) add(Calendar.DAY_OF_YEAR, 1)
             }.timeInMillis
             l.add(t to "Wake-up call")
         }
-        if (Prefs.plannedEnabled(c)) l.addAll(Prefs.plannedCalls(c).filter { it.first > now })
-        return l.minByOrNull { it.first }?.let { it.first to it.second.removePrefix(Report.ASKED).removePrefix(Report.AUTO) }
+        l.addAll(Prefs.plannedCalls(c).filter { it.first > now && Calls.wanted(c, it.second) && !Calls.blocked(c, it.second.contains("wake", true)) })
+        return l.minByOrNull { it.first }?.let { it.first to Logic.cleanReason(it.second) }
     }
 
     /** The current (or next) block from the day plan, e.g. "15:00-16:30 Film reel". */

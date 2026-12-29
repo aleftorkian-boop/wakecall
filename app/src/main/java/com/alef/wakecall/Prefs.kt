@@ -313,6 +313,37 @@ object Prefs {
     fun guiltLast(c: Context) = s(c, "guiltLast")
     fun setGuiltLast(c: Context, v: String) = put(c, "guiltLast", v)
 
+    // ---- v13: stop switch, texts before calls, review, offline voice ----
+    /** 0 = calls on, 1 = only wake-ups ring, 2 = nothing rings. */
+    fun callStop(c: Context) = p(c).getInt("callStop", 0)
+    fun setCallStop(c: Context, v: Int) = p(c).edit().putInt("callStop", v.coerceIn(0, 2)).apply()
+    /** The text he hasn't reacted to yet: {"why":…, "at":…, "review":bool} or "". */
+    fun nudge(c: Context) = s(c, "nudge")
+    fun setNudge(c: Context, v: String) = put(c, "nudge", v)
+    fun reviewedDay(c: Context) = s(c, "reviewedDay")
+    fun setReviewedDay(c: Context, v: String) = put(c, "reviewedDay", v)
+    fun reviewVoice(c: Context) = p(c).getBoolean("reviewVoice", true)
+    fun setReviewVoice(c: Context, v: Boolean) = p(c).edit().putBoolean("reviewVoice", v).apply()
+    /** How often each task was pushed to another day: {"task text": n}. */
+    fun moves(c: Context) = s(c, "moves", "{}")
+    fun setMoves(c: Context, v: String) = put(c, "moves", v)
+    /** Things he typed without internet, for Claude to sort later: [{"t":…, "x":…}]. */
+    fun later(c: Context): JSONArray = try { JSONArray(s(c, "later", "[]")) } catch (_: Exception) { JSONArray() }
+    @Synchronized fun addLater(c: Context, text: String) {
+        val a = later(c); a.put(JSONObject().put("t", System.currentTimeMillis()).put("x", text.take(400)))
+        while (a.length() > 30) a.remove(0)
+        put(c, "later", a.toString())
+    }
+    @Synchronized fun dropLater(c: Context, n: Int) { val a = later(c); repeat(n) { if (a.length() > 0) a.remove(0) }; put(c, "later", a.toString()) }
+    /** Recorded line for one morning: "yyyy-MM-dd|text". */
+    fun wakeDayLine(c: Context) = s(c, "wakeDayLine")
+    fun setWakeDayLine(c: Context, v: String) = put(c, "wakeDayLine", v)
+    /** "yyyy-MM-dd|n" lines recorded today, so the free quota lasts. */
+    fun wakeRec(c: Context) = s(c, "wakeRec")
+    fun setWakeRec(c: Context, v: String) = put(c, "wakeRec", v)
+    fun gemmaDownload(c: Context) = p(c).getLong("gemmaDownload", 0L)
+    fun setGemmaDownload(c: Context, v: Long) = p(c).edit().putLong("gemmaDownload", v).apply()
+
     // ---- watchdog (surprise calls) ----
     fun watchOn(c: Context) = p(c).getBoolean("watchOn", true)
     fun setWatchOn(c: Context, v: Boolean) = p(c).edit().putBoolean("watchOn", v).apply()

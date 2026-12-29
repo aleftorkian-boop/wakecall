@@ -81,7 +81,7 @@ object Offline {
             Prefs.setSnoozes(c, 0)
         }
         Prefs.setCurrentReason(c, reason)
-        RingActivity.showIncoming(c, if (mode == Scheduler.MODE_CHECK) Scheduler.MODE_PLANNED else mode, false)
+        Calls.ring(c, if (mode == Scheduler.MODE_CHECK) Scheduler.MODE_PLANNED else mode)
         return true
     }
 
@@ -92,7 +92,7 @@ object Offline {
                 nm.createNotificationChannel(NotificationChannel("offline", "Waiting for internet", NotificationManager.IMPORTANCE_LOW))
             val n = android.app.Notification.Builder(c, "offline")
                 .setSmallIcon(android.R.drawable.stat_sys_warning)
-                .setContentTitle("WakeCall")
+                .setContentTitle("Athena")
                 .setContentText(text)
                 .setOngoing(false)
                 .build()

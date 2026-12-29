@@ -116,7 +116,18 @@ class ManagerChatActivity : Activity() {
             val o = history.getJSONObject(i)
             bubble(o.optString("r"), o.optString("t"))
         }
+        opener(intent)
         scrollDown()
+    }
+
+    override fun onNewIntent(i: android.content.Intent) { super.onNewIntent(i); opener(i); scrollDown() }
+
+    /** Her first line when a text or a call continues here. */
+    private fun opener(i: android.content.Intent?) {
+        val o = i?.getStringExtra("opener") ?: return
+        i.removeExtra("opener")
+        Nudge.answered(this)
+        bubble("assistant", o); save("assistant", o)
     }
 
     private fun showEmpty() {
@@ -193,6 +204,7 @@ class ManagerChatActivity : Activity() {
     private fun send() {
         val text = input.text.toString().trim()
         if (text.isBlank() || busy) return
+        Nudge.answered(this)
         if (Prefs.apiKey(this).isBlank()) { note("Add your Claude API key in ⚙ first."); return }
         input.setText("")
         bubble("user", text); save("user", text)
@@ -217,7 +229,7 @@ class ManagerChatActivity : Activity() {
 
     private fun onReply(view: TextView, reply: String) {
         busy = false
-        if (reply.startsWith("[ERROR]")) { view.text = "Couldn't reach Claude: ${reply.removePrefix("[ERROR]").trim()}"; return }
+        if (reply.startsWith("[ERROR]")) { offline(view, reply.removePrefix("[ERROR]").trim()); return }
         val stopAt = reply.indexOf(Claude.STOP_TAG)
         if (stopAt >= 0) note("⚠ Claude's reply ended early (" + reply.substring(stopAt + Claude.STOP_TAG.length).trim() + "). Ask again or send this to Claude chat.")
         val reply = if (stopAt >= 0) reply.substring(0, stopAt).trim() else reply
@@ -241,6 +253,26 @@ class ManagerChatActivity : Activity() {
             save("assistant", "[I said it was done but sent no update block, so nothing changed.]")
         }
         scrollDown()
+    }
+
+    /** Claude can't be reached: the phone answers itself, or keeps it for later. */
+    private fun offline(view: TextView, why: String) {
+        val app = applicationContext
+        val text = Prefs.mgrChat(this).let { a -> (a.length() - 1 downTo 0).map { a.getJSONObject(it) }.firstOrNull { it.optString("r") == "user" }?.optString("t") } ?: return
+        if (why.startsWith("HTTP") && Offline.online(this)) { view.text = "Couldn't reach Claude: $why"; return }
+        busy = true
+        Thread {
+            val r = Talk.offline(app, text)
+            main.post {
+                busy = false
+                view.text = r.text; save("assistant", r.text)
+                r.change?.let { ch ->
+                    android.app.AlertDialog.Builder(this).setTitle(r.text).setMessage(ch.label)
+                        .setPositiveButton("Yes") { _, _ -> note("✓ " + ch.apply(this)) }.setNegativeButton("No", null).show()
+                }
+                scrollDown()
+            }
+        }.start()
     }
 
     private fun applyNow(p: Report.Parsed) {

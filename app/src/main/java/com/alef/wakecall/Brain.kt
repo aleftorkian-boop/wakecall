@@ -59,6 +59,7 @@ Rules:
 - He focuses when not crushed and not lost in time: few clear blocks with exact times, never a wall of tasks.
 - calls: today's calls (only inside allowed hours, never in class): for a STUDY block of 40+ min, a sparring call ~25 min into it with why "Spar: <lecture title>" (max 2 a day — it checks he started and quizzes him); for other important blocks a short check shortly after the start ("started the reel?"); plus one evening call to set tomorrow. Number of calls by PRESSURE: easy → 1-2, normal → 2-3, TIGHT → 3-4, and with TIGHT prefer sparring calls over "did you start?" checks.
 - PROTECT HIM: if the day can't fit, cut by the master plan's DROP ORDER — never sleep, attendance or exam prep — and say what you cut in "moved".
+- He gets each call as a TEXT first; she rings only if he ignores it for 10 minutes. So "why" is one short question to him ("Did you start the reel?"), except "Spar: <lecture>".
 - Don't repeat calls already in PLANNED CALLS that start with "You asked:" or "Auto:".
 - Write in English. JSON only. Never put a line break inside a string value — use \\n.
 """.trim()

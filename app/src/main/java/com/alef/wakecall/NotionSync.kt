@@ -187,7 +187,7 @@ class SyncReceiver : BroadcastReceiver() {
         val pending = goAsync()
         val app = c.applicationContext
         Thread {
-            try { NotionSync.sync(app); Mind.housekeeping(app) } finally { pending.finish() }
+            try { NotionSync.sync(app); Mind.housekeeping(app); if (WakeLines.due(app) || Prefs.later(app).length() > 0) CatchUpJob.schedule(app) } finally { pending.finish() }
         }.start()
     }
 }

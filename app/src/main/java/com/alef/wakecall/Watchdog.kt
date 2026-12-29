@@ -81,7 +81,7 @@ object Watchdog {
     }
 
     /** Blocks where phone use is expected or that aren't work. */
-    private val NOT_WATCHED = Regex(
+    val NOT_WATCHED = Regex(
         "shift|ebri[sş]em|class|lecture at|break|lunch|dinner|breakfast|meal|eat|rest|sleep|nap|free|commute|gym|walk|" +
             "shower|instagram|stories|story|reel|insta|wind down|lights|family|call |friends|prayer|namaz",
         RegexOption.IGNORE_CASE)
@@ -203,6 +203,7 @@ object Watchdog {
         if (!hasAccess(c)) return "no usage access"
         val now = System.currentTimeMillis()
         if (now < Prefs.quietUntil(c)) return "quiet time"
+        if (Calls.blocked(c, wake = false)) return "calls stopped"
         if (now - Prefs.lastCallEnd(c) < 20 * 60_000L) return "a call ended <20 min ago"
         if (now - Prefs.lastSurprise(c) < 40 * 60_000L) return "surprise call <40 min ago"
         val today = day.format(Date(now))
@@ -261,7 +262,7 @@ object Watchdog {
         Prefs.addNote(c, SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()) + ": Surprise call — " +
             reason.removePrefix(TAG).substringBefore(" SURPRISE").take(160))
         Prefs.setCurrentReason(c, reason)
-        RingActivity.showIncoming(c, Scheduler.MODE_PLANNED, false)
+        Calls.ring(c, Scheduler.MODE_PLANNED)
     }
 
     /** One-paragraph phone summary for the report and the manager. */

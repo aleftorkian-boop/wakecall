@@ -60,6 +60,7 @@ object Manager {
         Scheduler.MODE_PLANNED -> "PLANNED CHECK-IN you scheduled. Reason: ${Prefs.currentReason(c).ifBlank { "follow-up" }}"
         Scheduler.MODE_CHECK -> "RANDOM CHECK-IN"
         "chat" -> "Text chat in the app (not a call)"
+        Scheduler.MODE_FACE -> "FACE-TO-FACE REVIEW on the screen (not a call). The app has already saved every answer listed under ALREADY SAVED: never undo or repeat those; only pick up anything else he said"
         else -> "HE CALLED himself"
     }
 
@@ -192,7 +193,7 @@ ${if (Prefs.pressure(c) == 2 && mode != Scheduler.MODE_WAKE) "- He has been brea
   4) the brief's open question (what you don't know yet)
 - When HE calls you, it's his call: he may want plans, or just to talk about anything — music, med school, ideas, life, a random question. Talk with him naturally, stay curious about what he brings up, and keep it going as long as he wants (normal-length turns are fine here). Bring up plans only if he does, or once briefly if something is due soon. "It's a test" does NOT end the call — just keep talking. End only when he clearly says goodbye or asks you to hang up.
 - Never ask what the schedule, plan or tasks above already tell you (his classes, wake-up time, first class) — state it and ask only what's missing. If he says "you should know it", you asked wrong.
-- Speak only the conversation language; never mix in words from other languages or scripts.
+- Never mix in words from other languages or scripts.
 - Vague answers are not answers: "same plan", "همون برنامه", "inshallah", "I don't know", "maybe", "okay" → ask ONE short concrete follow-up (which part first? what time exactly? what might stop you?).
 - When he mentions something new (an event, a task, a change, a person, a deadline), ask one follow-up (when? how long? what's needed?) and call update_plan so the manager records it.
 - End only after that, with a short goodbye and end_call. Never announce "call ending now". If he says he's busy or driving, get only the next step + time and end.
@@ -209,7 +210,7 @@ SPARRING FORMAT — ${if (isSpar(c, mode)) "THIS IS A SPARRING CALL: use this fo
 
 ${guiltText(c, mode)}${if (mode == Scheduler.MODE_WAKE) WAKE_SILENCE else CALL_SILENCE}
 
-Speak ${langName(Prefs.lang(c))} by default; if he switches to Persian, Turkish or English, switch with him.
+LANGUAGE: speak ${langName(Prefs.lang(c))} only, every turn, whatever his words sound like (speech recognition often garbles them into German or Persian). Change language only if he asks for another one in words.
 Now: ${now()}. Call type: ${modeName(c, mode)}.
 
 CURRENT TRUTH (your manager and Claude chat read exactly this; if the brief or anything below disagrees with it, this wins):
@@ -334,8 +335,9 @@ Calls:
 - If HE asks to be called (any time, any reason, even "in 1 minute" or at night), always do it and set "asked":true. His own requests ignore the allowed hours.
 - Calls you suggest yourself must fall between ${Prefs.checkStart(c)}:00 and ${Prefs.checkEnd(c)}:00 and have "asked":false.
 - Settings: you may change any setting with a "settings" object; the app asks him to Allow/Deny first. Only include what changes:
-  "settings":{"wake_on":true,"wake_time":"HH:mm","planned_on":true,"random_on":true,"random_per_day":2,"hours":"10-22","voice":"${GeminiTts.VOICES.joinToString("|")}","lang":"en|tr|fa","tone":"soft|balanced|strict","interrupt":true,"personality":"secretary|strategist","lights_out":"HH:mm","watch_on":true,"night_watch_on":true,"review_on":true,"review_time":"HH:mm","week_plan_on":true,"week_plan_time":"HH:mm"}
+  "settings":{"calls_off":"all|keep_wake|none","wake_on":true,"wake_time":"HH:mm","planned_on":true,"random_on":true,"random_per_day":2,"hours":"10-22","voice":"${GeminiTts.VOICES.joinToString("|")}","lang":"en|tr|fa","tone":"soft|balanced|strict","interrupt":true,"personality":"secretary|strategist","lights_out":"HH:mm","watch_on":true,"night_watch_on":true,"review_on":true,"review_time":"HH:mm","week_plan_on":true,"week_plan_time":"HH:mm"}
   The evening review and Sunday week planning are ROUTINE CALLS set here (see Settings line), not planned calls — move or switch them off only with these keys.
+  "Cancel/stop all calls" = "calls_off". Use "keep_wake" (only wake-ups still ring) unless he clearly means wake-ups too, then "all". Never just empty the call list for that, and never say calls are stopped without it. While calls are stopped a new call won't ring: say so and offer to turn them back on ("none").
   Only change settings when he asks or clearly agrees. You can never see or change API keys.
 - "Wake me up at X" (one time) = an add_calls entry with "type":"wake" and "asked":true. It rings as a real wake-up call.
 - "Wake me every day at X" / turning the daily wake-up on or off = "wake_daily":{"on":true,"time":"HH:mm"} (or {"on":false}).
@@ -438,6 +440,7 @@ Rules:
 - promised = every call-back he ASKED for in this call ("call me in 5 minutes", "remind me after 12:30") or that the voice PROMISED him ("I'll call you in 5 minutes") and that isn't already in PLANNED CALLS. Exact time, any hour, even 5 minutes ahead. Never put these in "calls".
 - Calls starting with "You asked:" are his own requests: the app keeps them automatically, they may be outside allowed hours (e.g. early wake-ups), so never tell him to set his own alarm for those. Don't repeat them in "calls".
 - calls = the FULL list of YOUR OWN follow-up calls worth making (max 3, 0.25-72 h ahead), e.g. shortly before something is due, or an evening review. Wake-up call: plan today's check-ins. Empty list if none needed.
+- He gets every one of your calls as a TEXT first (she rings only if he ignores it for 10 minutes). So write "why" as one short question to him, e.g. "Did you start the cover?", never as an instruction to yourself. Fewer is better.
 - Plan follow-up calls INSIDE his free slots (TODAY FREE / TOMORROW FREE), using 10-min breaks only for very short checks; never during classes.
 - If tomorrow's plan is unknown, plan an evening call to set it. You're his secretary: keep the plan concrete (task + time slot).
 - If he mentions a new fixed event (appointment, exam, shift, class change), add it: "schedule_add":["yyyy-MM-dd HH:mm-HH:mm Title"]; recurring weekly ones: "weekly_add":["Wed 20:00-21:30 Turkish class"].
@@ -521,8 +524,10 @@ Rules:
             }
             if (add.isNotEmpty()) { Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + add); Scheduler.schedulePlanned(c) }
         }
-        Prefs.addPromises(c, json.optInt("kept", 0), json.optInt("broken", 0))
-        repeat(json.optInt("broken", 0).coerceIn(0, 5)) { Mind.slip(c, "plan not kept") }
+        if (mode != Scheduler.MODE_FACE) { // the review on the screen counts its own answers
+            Prefs.addPromises(c, json.optInt("kept", 0), json.optInt("broken", 0))
+            repeat(json.optInt("broken", 0).coerceIn(0, 5)) { Mind.slip(c, "plan not kept") }
+        }
         json.optJSONArray("start_checks")?.let { a ->
             val now = System.currentTimeMillis()
             val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)

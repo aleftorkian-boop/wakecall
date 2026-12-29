@@ -131,4 +131,114 @@ object Logic {
 
     /** Athena may only change how and when she talks, never what protects him. */
     fun lessonAllowed(rule: String) = rule.trim().length in 10..220 && !OFF_LIMITS.containsMatchIn(rule)
+
+    // ---------- which calls may ring (v13) ----------
+
+    const val AFTER_TEXT = "(after text) "
+
+    /** level: 0 = calls on, 1 = only wake-ups ring, 2 = nothing rings. */
+    fun callBlocked(level: Int, wake: Boolean) = level >= 2 || (level == 1 && !wake)
+
+    /** "Calls planned by Athena" off stops only calls she made up herself: his own requests, wake-ups and routine calls still ring. */
+    fun ringsWhenPlannedOff(why: String) = why.startsWith("You asked: ") || why.contains("wake", ignoreCase = true) ||
+        why.contains(AFTER_TEXT.trim()) || why.contains("Evening review", ignoreCase = true)
+
+    /** Calls that ring straight away instead of sending a text first. */
+    fun ringsDirectly(why: String) = why.startsWith("You asked: ") || why.contains("wake", ignoreCase = true) ||
+        why.contains(AFTER_TEXT.trim()) || why.contains("(retry)") || why.contains("follow-up")
+
+    fun cleanReason(why: String): String {
+        var s = why.trim()
+        val marks = listOf("You asked:", "Auto:", AFTER_TEXT.trim(), "(retry)")
+        while (true) { val m = marks.firstOrNull { s.startsWith(it) } ?: return s; s = s.removePrefix(m).trim() }
+    }
+
+    /** What the text message says for a call reason. */
+    fun nudgeText(why: String): String {
+        val s = cleanReason(why)
+        if (s.startsWith("Spar:", ignoreCase = true)) {
+            val topic = s.substringAfter(":").trim()
+            return "Three quick questions${if (topic.isBlank()) "" else " on $topic"}? Tap to start."
+        }
+        return s.ifBlank { "What are you on right now?" }.replaceFirstChar { it.uppercase() }
+    }
+
+    // ---------- days, times and names in a command (v13) ----------
+
+    private val DAY_NAMES = listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+
+    /** "today", "tomorrow", "Thu", "Thursday" → days from now (0-7). todayDow: 0 = Sunday. Unknown or empty = null. */
+    fun dayOffset(day: String, todayDow: Int): Int? {
+        val d = day.trim().lowercase(Locale.US)
+        if (d.startsWith("today") || d.startsWith("tonight") || d == "now") return 0
+        if (d.startsWith("tomorrow")) return 1
+        if (d.length < 3) return null
+        val i = DAY_NAMES.indexOf(d.take(3))
+        return if (i < 0) null else (i - todayDow + 7) % 7
+    }
+
+    /** "14:00", "9.30", "19" → minute of the day. */
+    fun minute(time: String): Int? {
+        val m = Regex("""^\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\s*$""", RegexOption.IGNORE_CASE).find(time) ?: return null
+        var h = m.groupValues[1].toInt(); val min = m.groupValues[2].ifBlank { "0" }.toInt()
+        when (m.groupValues[3].lowercase(Locale.US)) { "pm" -> if (h < 12) h += 12; "am" -> if (h == 12) h = 0 }
+        return if (h in 0..23 && min in 0..59) h * 60 + min else null
+    }
+
+    private val COMMON = setOf("the", "and", "for", "with", "move", "task", "block", "today", "tomorrow", "from", "finish", "done", "add", "set")
+    private fun keyWords(s: String) = words(s) - COMMON
+
+    /** Which item he means. Needs at least half of his words to match, and one clear winner. null = ask him. */
+    fun match(said: String, items: List<String>): Int? {
+        val w = keyWords(said)
+        if (w.isEmpty()) return null
+        val score = items.map { it2 -> val iw = keyWords(it2)
+            w.count { a -> iw.any { b -> a == b || (a.length >= 5 && b.length >= 5 && (a.startsWith(b.take(5)))) } }.toDouble() / w.size }
+        val best = score.maxOrNull() ?: return null
+        if (best < 0.5 || score.count { it == best } != 1) return null
+        return score.indexOf(best)
+    }
+
+    // ---------- she drifts into another language (v13) ----------
+
+    private val FOREIGN = setOf("ich", "und", "nicht", "ist", "das", "wir", "jetzt", "bitte", "aber", "du", "dein", "heute", "bir", "için", "değil",
+        "şimdi", "bugün", "ve", "ama", "não", "você", "que", "hoje", "para", "pero", "ahora", "est", "vous", "pas", "maintenant")
+
+    /** Only for English: clearly another script, or several everyday words of another language in one turn. */
+    fun wrongLanguage(said: String, lang: String): Boolean {
+        if (!lang.startsWith("en")) return false
+        val letters = said.count { it.isLetter() }
+        if (letters < 12) return false
+        if (said.count { it.isLetter() && it.code > 0x24F } * 3 > letters) return true
+        return said.lowercase(Locale.US).split(Regex("[^\\p{L}]+")).filter { it in FOREIGN }.toSet().size >= 3
+    }
+
+    fun asksForLanguage(said: String) = Regex("persian|farsi|turkish|german|english|فارسی|ترکی|انگلیسی|türkçe|ingilizce", RegexOption.IGNORE_CASE).containsMatchIn(said)
+
+    // ---------- wake-up lines without internet (v13) ----------
+
+    /** Facts and one tiny step, no insults. Recorded in her voice while there is internet. */
+    val WAKE_LINES = listOf(
+        "Alef. It's morning. Feet on the floor, now. That's the whole job for the next ten seconds.",
+        "Alef, get up. Sit up first, then stand. Don't think about the day yet.",
+        "Last night you had a plan, Alef. Get up and make it happen.",
+        "Alef. Five more minutes turns into an hour. You know this one. Up.",
+        "Stand up, Alef. Light on, water on your face. Then you can complain.",
+        "I'm not going away, Alef. Hold my picture for three seconds once you're standing.",
+        "Alef, are your feet on the floor? No? Then that's the next move.",
+        "The bed wins or the day wins. Pick one, Alef. Up.",
+        "Alef. Curtains open, window open. Go.",
+        "This is the hard part, and it takes thirty seconds. Stand up, Alef.",
+        "Alef, every minute in bed now comes out of your evening. Get up.",
+        "No internet, no conversation. Just me, repeating myself. Get up, Alef.",
+        "Good morning, Alef. Walk to the sink. Take the phone with you.",
+        "Alef. You are awake enough to hear this, so you are awake enough to stand.",
+    )
+
+    /** The line about this one morning, or "" when nothing is fixed. */
+    fun wakeLineFor(dayName: String, firstTitle: String, firstMin: Int?): String {
+        if (firstMin == null || firstTitle.isBlank()) return ""
+        val title = firstTitle.replace(Regex("[^\\p{L}\\p{N} ':,-]"), " ").replace(Regex("\\s+"), " ").trim().take(50)
+        return "Alef, it's $dayName. ${title.ifBlank { "Your first thing" }} starts at ${firstMin / 60}:${"%02d".format(Locale.US, firstMin % 60)}. Feet on the floor, now."
+    }
 }

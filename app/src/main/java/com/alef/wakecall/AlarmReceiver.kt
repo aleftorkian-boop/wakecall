@@ -6,7 +6,7 @@ import android.content.Intent
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        var mode = i.getStringExtra("mode") ?: Scheduler.MODE_CHECK
+        val mode = i.getStringExtra("mode") ?: Scheduler.MODE_CHECK
         val test = i.getBooleanExtra("test", false)
         if (mode == Watchdog.MODE) {
             val pending = goAsync()
@@ -19,79 +19,103 @@ class AlarmReceiver : BroadcastReceiver() {
             Thread { try { Brain.weeklyReport(c.applicationContext) } finally { pending.finish() } }.start()
             return
         }
-        if (!test) Prefs.setCurrentReason(c, "")
-        if (!test && (mode == Scheduler.MODE_REVIEW || mode == Scheduler.MODE_WEEK)) {
-            Scheduler.scheduleRoutines(c)
-            if (System.currentTimeMillis() < Prefs.quietUntil(c)) return
-            val nowMs = System.currentTimeMillis()
-            // Sunday: the week-planning call also does the evening review — one call, not two.
-            val sunday = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SUNDAY
-            if (mode == Scheduler.MODE_REVIEW && sunday && Prefs.weekPlanOn(c)) return
-            // Just talked in the last 45 min, or a planned call rings within 30 min? That call covers it.
-            if (nowMs - Prefs.lastCallEnd(c) < 45 * 60_000L) return
-            if (Prefs.plannedCalls(c).any { it.first in nowMs..(nowMs + 30 * 60_000L) }) return
-            val reason = if (mode == Scheduler.MODE_WEEK)
-                "Evening review + week planning: what got done today, then next week — classes, exams, shifts, tasks — and set the plan + tomorrow's alarm time"
-                else "Evening review: what got done today, what moves, and tomorrow's plan + alarm time"
-            // In class/busy right now? Ring when it ends.
-            Schedule.busyAt(c, System.currentTimeMillis())?.let { b ->
-                Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + (b.end + 60_000L to Report.AUTO + reason))
-                Scheduler.schedulePlanned(c); return
-            }
-            Prefs.setCurrentReason(c, reason)
-            if (!Offline.online(c)) { Offline.hold(c, Scheduler.MODE_PLANNED, reason); return }
-            RingActivity.showIncoming(c, Scheduler.MODE_PLANNED, false)
-            return
-        }
-        if (!test) {
-            // Stale alarms (e.g. old snoozes) never ring once that feature is switched off.
-            if (mode == Scheduler.MODE_PLANNED) {
-                if (!Prefs.plannedEnabled(c)) return
-                val reason = Scheduler.popPlanned(c)
-                val quiet = System.currentTimeMillis() < Prefs.quietUntil(c)
-                if (quiet && !reason.contains("wake", ignoreCase = true)) return
-                // Don't ring twice in a row: his own requests and wake-ups still ring; others wait 15 min after the last call.
-                if (!reason.contains("wake", ignoreCase = true) && !reason.startsWith(Report.ASKED) &&
-                    System.currentTimeMillis() - Prefs.lastCallEnd(c) < 10 * 60_000L) {
-                    Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + (Prefs.lastCallEnd(c) + 15 * 60_000L to reason))
-                    Scheduler.schedulePlanned(c); return
-                }
-                // Never interrupt a class with a check-in (wake-ups and calls he asked for still ring).
-                if (!reason.contains("wake", ignoreCase = true) && !reason.startsWith(Report.ASKED)) {
-                    Schedule.busyAt(c, System.currentTimeMillis())?.let { b ->
-                        Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + (b.end + 60_000L to reason))
-                        Scheduler.schedulePlanned(c); return
-                    }
-                }
-                Prefs.setCurrentReason(c, reason)
-                // The daily wake-up already covers this morning? Don't ring twice.
-                if (reason.contains("wake", ignoreCase = true) && Prefs.wakeEnabled(c) && !reason.startsWith(Report.AUTO)) {
-                    val cal = java.util.Calendar.getInstance()
-                    val daily = (cal.clone() as java.util.Calendar).apply {
-                        set(java.util.Calendar.HOUR_OF_DAY, Prefs.wakeHour(c)); set(java.util.Calendar.MINUTE, Prefs.wakeMin(c))
-                    }.timeInMillis
-                    if (kotlin.math.abs(System.currentTimeMillis() - daily) < 20 * 60_000L) return
-                }
-                // A planned call about waking up rings as a real wake-up call.
-                // (The "still up?" follow-up is a normal short call; it must not start another wake-up round.)
-                if (reason.contains("wake", ignoreCase = true) && !reason.contains("follow-up")) {
-                    Prefs.setOneOffWake(c, true)
-                    Prefs.setSnoozes(c, 0)
-                    mode = Scheduler.MODE_WAKE
-                }
-            } else if (mode == Scheduler.MODE_CHECK) {
+        if (mode == Scheduler.MODE_OFFLINE_TEST) { OfflineAlarmActivity.show(c, followUp = false, test = true); return }
+        if (test) { Calls.ring(c, mode, true); return }
+        Prefs.setCurrentReason(c, "")
+        when (mode) {
+            Scheduler.MODE_REVIEW, Scheduler.MODE_WEEK -> routine(c, mode)
+            Scheduler.MODE_PLANNED -> planned(c)
+            Scheduler.MODE_CHECK -> {
                 if (!Prefs.checkEnabled(c)) return
                 Scheduler.scheduleNextCheck(c)
-                if (System.currentTimeMillis() < Prefs.quietUntil(c)) return
-                if (Schedule.busyAt(c, System.currentTimeMillis()) != null) return
-            } else {
-                // Daily wake-up, or a snooze of a one-off wake-up call.
+                if (quiet(c) || Schedule.busyAt(c, System.currentTimeMillis()) != null) return
+                Nudge.send(c, "What are you on right now?")
+            }
+            else -> {
+                // Daily wake-up, or a snooze of a one-off wake-up call. Stale alarms never ring once that is switched off.
                 if (!Prefs.wakeEnabled(c) && !Prefs.oneOffWake(c)) return
                 if (Prefs.wakeEnabled(c)) Scheduler.scheduleWake(c)
+                Calls.ring(c, Scheduler.MODE_WAKE)
             }
         }
-        if (!test && !Offline.online(c)) { Offline.hold(c, mode, Prefs.currentReason(c)); return }
-        RingActivity.showIncoming(c, mode, test)
+    }
+
+    private fun quiet(c: Context) = System.currentTimeMillis() < Prefs.quietUntil(c)
+
+    /** Evening review and Sunday planning: a text first. */
+    private fun routine(c: Context, mode: String) {
+        Scheduler.scheduleRoutines(c)
+        if (quiet(c)) return
+        val now = System.currentTimeMillis()
+        // Sunday: the week-planning call also does the evening review — one call, not two.
+        val sunday = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SUNDAY
+        if (mode == Scheduler.MODE_REVIEW && sunday && Prefs.weekPlanOn(c)) return
+        // He already did today's review himself.
+        if (mode == Scheduler.MODE_REVIEW && Prefs.reviewedDay(c) == Review.today()) return
+        // Just talked in the last 45 min, or a planned call rings within 30 min? That call covers it.
+        if (now - Prefs.lastCallEnd(c) < 45 * 60_000L) return
+        if (Prefs.plannedCalls(c).any { it.first in now..(now + 30 * 60_000L) && Calls.wanted(c, it.second) }) return
+        val reason = if (mode == Scheduler.MODE_WEEK)
+            "Evening review + week planning: what got done today, then next week — classes, exams, shifts, tasks — and set the plan + tomorrow's alarm time"
+            else "Evening review: what got done today, what moves, and tomorrow's plan + alarm time"
+        // In class/busy right now? When it ends.
+        Schedule.busyAt(c, now)?.let { b -> later(c, b.end + 60_000L, Report.AUTO + reason); return }
+        routineText(c, reason)
+    }
+
+    private fun routineText(c: Context, reason: String) {
+        if (reason.contains("week planning")) Nudge.send(c, reason, body = "Ten minutes to plan next week?")
+        else Nudge.send(c, reason, review = true)
+    }
+
+    private fun later(c: Context, at: Long, reason: String) {
+        Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + (at to reason))
+        Scheduler.schedulePlanned(c)
+    }
+
+    private fun planned(c: Context) {
+        val reason = Scheduler.popPlanned(c) ?: return
+        val now = System.currentTimeMillis()
+        val wake = reason.contains("wake", ignoreCase = true)
+        val followUp = reason.contains("follow-up")
+        val asked = reason.startsWith(Report.ASKED)
+        if (quiet(c) && !wake) return
+        // Don't ring twice in a row: his own requests and wake-ups still ring; others wait 15 min after the last call.
+        if (!wake && !asked && now - Prefs.lastCallEnd(c) < 10 * 60_000L) { later(c, Prefs.lastCallEnd(c) + 15 * 60_000L, reason); return }
+        // Never interrupt a class with a check-in (wake-ups and calls he asked for still ring).
+        if (!wake && !asked) Schedule.busyAt(c, now)?.let { b -> later(c, b.end + 60_000L, reason); return }
+
+        if (followUp) {
+            if (Calls.blocked(c, wake = true)) return
+            Prefs.setCurrentReason(c, reason)
+            if (!Offline.online(c)) OfflineAlarmActivity.show(c, followUp = true, test = false)
+            else RingActivity.showIncoming(c, Scheduler.MODE_PLANNED, false)
+            return
+        }
+        if (wake) {
+            // The daily wake-up already covers this morning? Don't ring twice.
+            if (Prefs.wakeEnabled(c) && !reason.startsWith(Report.AUTO)) {
+                val daily = java.util.Calendar.getInstance().apply {
+                    set(java.util.Calendar.HOUR_OF_DAY, Prefs.wakeHour(c)); set(java.util.Calendar.MINUTE, Prefs.wakeMin(c))
+                }.timeInMillis
+                if (kotlin.math.abs(now - daily) < 20 * 60_000L) return
+            }
+            // A planned call about waking up rings as a real wake-up call.
+            Prefs.setCurrentReason(c, reason)
+            Prefs.setOneOffWake(c, true)
+            Prefs.setSnoozes(c, 0)
+            Calls.ring(c, Scheduler.MODE_WAKE)
+            return
+        }
+        if (Logic.ringsDirectly(reason)) {
+            Prefs.setCurrentReason(c, Logic.cleanReason(reason).let { if (asked) Report.ASKED + it else it })
+            if (Calls.blocked(c, wake = false)) return
+            // No internet: his own request rings when he's back online; after a text there is nothing more to do.
+            if (!Offline.online(c)) { if (asked) Offline.hold(c, Scheduler.MODE_PLANNED, reason); return }
+            Calls.ring(c, Scheduler.MODE_PLANNED)
+            return
+        }
+        if (Logic.cleanReason(reason).startsWith("Evening review")) routineText(c, reason) else Nudge.send(c, reason)
     }
 }
 

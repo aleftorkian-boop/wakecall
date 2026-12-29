@@ -52,13 +52,33 @@
             android:launchMode="singleTop" android:excludeFromRecents="true" />
 
         <activity android:name=".AssistActivity" android:exported="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"
-            android:launchMode="singleTask" android:label="Athena">
+            android:theme="@style/AthenaSheet" android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:launchMode="singleTask" android:taskAffinity="" android:label="Athena">
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- Face-to-face review: no call around it. -->
+        <activity android:name=".ReviewActivity" android:exported="false"
+            android:theme="@style/AthenaSheet" android:excludeFromRecents="true"
+            android:launchMode="singleTop" android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+
+        <!-- Wake-up without internet. -->
+        <activity android:name=".OfflineAlarmActivity" android:exported="false"
+            android:showWhenLocked="true" android:turnScreenOn="true" android:taskAffinity=""
+            android:launchMode="singleTask" android:screenOrientation="portrait" android:excludeFromRecents="true" />
+
+        <!-- Gemma lives in its own process: a crash there can't take the alarm with it. -->
+        <service android:name=".BrainService" android:exported="false" android:process=":brain" />
+        <service android:name=".CatchUpJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".NudgeReceiver" android:exported="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
 
         <activity android:name=".ManagerChatActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />

@@ -13,6 +13,10 @@ object Scheduler {
     const val MODE_CHECK = "checkin"
     const val MODE_CALL = "user_call"
     const val MODE_PLANNED = "planned"
+    /** The face-to-face review on the screen (not a call). */
+    const val MODE_FACE = "face_review"
+    /** Test of the alarm that needs no internet. */
+    const val MODE_OFFLINE_TEST = "wake_offline_test"
 
     private const val REQ_WAKE = 1
     private const val REQ_CHECK = 2
@@ -83,19 +87,20 @@ object Scheduler {
         val now = System.currentTimeMillis()
         val q = Prefs.plannedCalls(c).filter { it.first > now + 15_000 }
         Prefs.setPlannedCalls(c, q)
-        val first = q.firstOrNull()
-        if (!Prefs.plannedEnabled(c) || first == null) { cancel(c, REQ_PLANNED); return }
+        // "Calls planned by Athena" off silences only her own ideas, never a call or wake-up he asked for.
+        val first = q.firstOrNull { Calls.wanted(c, it.second) }
+        if (first == null) { cancel(c, REQ_PLANNED); return }
         set(c, first.first, MODE_PLANNED, REQ_PLANNED)
     }
 
     /** Called when a planned call fires: remove it from the queue and remember why it was planned. */
-    fun popPlanned(c: Context): String {
+    fun popPlanned(c: Context): String? {
         val now = System.currentTimeMillis()
         val all = Prefs.plannedCalls(c)
         val due = all.filter { it.first <= now + 2 * 60_000 }
         Prefs.setPlannedCalls(c, all - due.toSet())
         schedulePlanned(c)
-        return due.lastOrNull()?.second ?: ""
+        return due.lastOrNull { Calls.wanted(c, it.second) }?.second
     }
 
     /** Move a time Claude picked inside the allowed call hours. */
@@ -175,7 +180,7 @@ object Scheduler {
     }
 
     fun snoozeWake(c: Context, minutes: Int, test: Boolean): Boolean {
-        if (test || !(Prefs.wakeEnabled(c) || Prefs.oneOffWake(c))) return false
+        if (test || Calls.blocked(c, wake = true) || !(Prefs.wakeEnabled(c) || Prefs.oneOffWake(c))) return false
         val n = Prefs.snoozes(c)
         if (n >= MAX_SNOOZES) { Prefs.setSnoozes(c, 0); Prefs.setOneOffWake(c, false); return false }
         Prefs.setSnoozes(c, n + 1)

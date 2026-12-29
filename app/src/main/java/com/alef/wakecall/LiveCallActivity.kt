@@ -25,8 +25,6 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /**
@@ -39,7 +37,6 @@ class LiveCallActivity : Activity() {
         private const val WS_URL =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         private const val MAX_CALL_MS = 12 * 60_000L
-        @Volatile private var cachedModels: List<String>? = null
     }
 
     private lateinit var mode: String
@@ -82,6 +79,8 @@ class LiveCallActivity : Activity() {
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         mode = intent.getStringExtra("mode") ?: Scheduler.MODE_CALL
+        // Opened from one of her texts: this talk replaces the call that would have followed.
+        intent.getStringExtra("reason")?.let { Prefs.setCurrentReason(this, it); Nudge.answered(this) }
         test = intent.getBooleanExtra("test", false)
         allowVoiceInterrupt = Prefs.voiceInterrupt(this)
         // A quiz gets more thinking time.
@@ -100,7 +99,7 @@ class LiveCallActivity : Activity() {
         val app = applicationContext
         Thread {
             val brief = if (Prefs.apiKey(app).isNotBlank()) Manager.awaitBrief(app, mode) else ""
-            val found = discoverModels(Prefs.geminiKey(app))
+            val found = LiveModels.find(app)
             main.post {
                 if (ended) return@post
                 instructions = Manager.voiceInstructions(this, mode, brief.ifBlank { "Follow his lead." })
@@ -109,6 +108,8 @@ class LiveCallActivity : Activity() {
                 else connect()
             }
         }.start()
+        // A wake-up can't wait for a dead connection: no voice after 20 s means the alarm that needs no internet.
+        if (mode == Scheduler.MODE_WAKE) main.postDelayed({ if (!ended && connectedAt == 0L) fallbackClassic("Gemini didn't answer") }, 20_000)
         main.postDelayed({
             if (!ended) {
                 // Running out of time while he's silent (or never really answered) is a failed wake-up: call back.
@@ -250,6 +251,8 @@ class LiveCallActivity : Activity() {
             avatar.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
             setOn(captionsBtn, show)
         }
+        // Not a good moment to talk: go on in writing. Wake-up calls don't have this.
+        if (mode != Scheduler.MODE_WAKE) callButton(row, "⌨", "Text") { toText() }
         root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { bottomMargin = dp(36) })
 
@@ -372,6 +375,20 @@ class LiveCallActivity : Activity() {
         ws?.send(JSONObject().put("realtimeInput", JSONObject().put("text", text)).toString())
     }
 
+    private var languageNudges = 0
+
+    /** She sometimes drifts into German or another language. Unless he asked for one, the app pulls her back. */
+    private fun guardLanguage() {
+        if (ended || endRequested || languageNudges >= 3) return
+        val last = turns.lastOrNull { it.first == "Voice" }?.second?.toString() ?: return
+        if (turns.any { it.first == "Alef" && Logic.asksForLanguage(it.second.toString()) }) return
+        if (!Logic.wrongLanguage(last, Prefs.lang(this))) return
+        languageNudges++
+        if (!test) Mind.slip(this, "wrong language", last.take(80))
+        player?.flush()
+        nudge("[You just spoke the wrong language. Say that again in English, in one short sentence, and stay in English.]")
+    }
+
     private fun append(line: String) {
         log.append(line + "\n\n")
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
@@ -399,34 +416,6 @@ class LiveCallActivity : Activity() {
         turns.joinToString("\n") { "${it.first}: ${it.second.toString().trim()}" }
 
     // ---------- Gemini Live ----------
-
-    private fun discoverModels(key: String): List<String> {
-        cachedModels?.let { return it }
-        if (key.isBlank()) return emptyList()
-        val list = try {
-            val conn = URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=300").openConnection() as HttpURLConnection
-            conn.connectTimeout = 8000; conn.readTimeout = 10000
-            conn.setRequestProperty("x-goog-api-key", key)
-            if (conn.responseCode != 200) emptyList() else {
-                val arr = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("models") ?: JSONArray()
-                (0 until arr.length()).map { arr.getJSONObject(it) }
-                    .filter { it.optJSONArray("supportedGenerationMethods")?.toString()?.contains("bidiGenerateContent") == true }
-                    .map { it.optString("name").removePrefix("models/") }
-                    .filter { n -> listOf("translate", "transcribe", "tts", "embedding", "image", "lyria", "robotics")
-                        .none { n.contains(it) } }
-                    .sortedWith(compareBy<String> { it.contains("thinking") }   // slower
-                        .thenByDescending { version(it) }
-                        .thenBy { !it.contains("live") && !it.contains("audio") })
-            }
-        } catch (_: Exception) { emptyList() }
-        val saved = Prefs.liveModel(this)
-        val ordered = if (saved.isNotBlank() && saved in list) listOf(saved) + list.filter { it != saved } else list
-        if (ordered.isNotEmpty()) cachedModels = ordered
-        return ordered
-    }
-
-    private fun version(name: String): Double =
-        Regex("(\\d+(?:\\.\\d+)?)").find(name)?.value?.toDoubleOrNull() ?: 0.0
 
     private fun connect() {
         if (ended) return
@@ -543,6 +532,7 @@ class LiveCallActivity : Activity() {
             sc.optJSONObject("inputTranscription")?.optString("text")?.let { t -> main.post { addTranscript("Alef", t) } }
             if (!endRequested) sc.optJSONObject("outputTranscription")?.optString("text")?.let { t -> main.post { addTranscript("Voice", t) } }
             if (sc.optBoolean("turnComplete")) {
+                main.post { guardLanguage() }
                 dropModelAudio = false
                 main.post { if (!ended) status.text = "" }
                 if (endRequested) main.post { hangUpWhenQuiet() }
@@ -726,12 +716,24 @@ class LiveCallActivity : Activity() {
         finish()
     }
 
+    /** Hang up and continue the same conversation in the chat. */
+    private fun toText() {
+        if (ended) return
+        val why = Prefs.currentReason(this)
+        endReason = "he switched to texting"
+        val opener = if (realReplies() > 0) "Fine, in writing. Where were we?"
+            else if (mode == Scheduler.MODE_CALL || why.isBlank()) "Fine, in writing. What's up?" else Logic.nudgeText(why.substringBefore(" SURPRISE").removePrefix(Watchdog.TAG))
+        startActivity(Intent(this, ManagerChatActivity::class.java).putExtra("opener", opener))
+        hangUp(normal = true)
+    }
+
     /** Live didn't work: continue the same call on the classic Claude screen. */
     private fun fallbackClassic(why: String) {
         if (ended) return
         ended = true
         main.removeCallbacksAndMessages(null)
         stopAudio()
+        if (mode == Scheduler.MODE_WAKE) { OfflineAlarmActivity.open(this, test); finish(); return }
         Toast.makeText(this, "Live voice unavailable ($why). Using classic call.", Toast.LENGTH_LONG).show()
         startActivity(Intent(this, CallActivity::class.java).putExtra("mode", mode).putExtra("test", test))
         finish()

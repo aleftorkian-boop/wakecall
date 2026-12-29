@@ -10,8 +10,8 @@ android {
         applicationId = "com.alef.wakecall"
         minSdk = 27
         targetSdk = 34
-        versionCode = 72
-        versionName = "12.1"
+        versionCode = 73
+        versionName = "13.0"
     }
     signingConfigs {
         create("fixed") {
@@ -28,9 +28,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    // Gemma's library is large; only this phone's processor type is needed.
+    defaultConfig { ndk { abiFilters += "arm64-v8a" } }
 }
 
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
 dependencies {
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1") // Gemma on the phone; needs Kotlin 2.3+
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

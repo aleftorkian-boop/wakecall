@@ -35,13 +35,14 @@ object Mind {
         val left = Schedule.blocks(c, 0).filter { it.end > now }
             .joinToString("; ") { "${hm.format(Date(it.start))}-${hm.format(Date(it.end))} ${it.title.take(45)}" }
         val block = if (Watchdog.planFresh(c)) Watchdog.todayBlocks(c).filter { it.second > m }.minByOrNull { it.first } else null
-        val call = Prefs.plannedCalls(c).firstOrNull { it.first > now }
+        val call = Prefs.plannedCalls(c).firstOrNull { it.first > now && Calls.wanted(c, it.second) && !Calls.blocked(c, it.second.contains("wake", true)) }
         val sb = StringBuilder()
         sb.append("- Still fixed today: ${left.ifBlank { "nothing" }}\n")
         sb.append("- ${if (block != null && block.first <= m) "Plan block now" else "Next plan block"}: " +
             (block?.let { "${Logic.hm(it.first)}-${Logic.hm(it.second)} ${it.third.take(60)}" } ?: "none") + "\n")
         sb.append("- Next call: ${call?.let { full.format(Date(it.first)) + " (" + it.second.take(60) + ")" } ?: "none"}\n")
-        sb.append("- Daily wake-up: ${if (Prefs.wakeEnabled(c)) "%02d:%02d".format(Locale.US, Prefs.wakeHour(c), Prefs.wakeMin(c)) else "off"}\n")
+        if (Prefs.callStop(c) != Calls.ON) sb.append("- CALLS STOPPED BY HIM: ${Calls.label(c)}. Don't promise a call; he can turn them back on.\n")
+        sb.append("- Daily wake-up: ${if (Prefs.wakeEnabled(c) && !Calls.blocked(c, true)) "%02d:%02d".format(Locale.US, Prefs.wakeHour(c), Prefs.wakeMin(c)) else "off"}\n")
         sb.append("- Absences: ${Report.absencesText(c).lines().first()}\n")
         val iss = issues(c)
         if (iss.isNotEmpty()) sb.append("- NOT SETTLED YET (don't state these as facts): ${iss.take(4).joinToString("; ") { it.text }}\n")
@@ -103,8 +104,8 @@ object Mind {
                 val first = spans(off).minByOrNull { it.start } ?: continue
                 if (first.start >= 12 * 60 || (off == 0 && m > first.start)) continue
                 val d = day.format(Date(now + off * 86_400_000L))
-                if (!Prefs.wakeEnabled(c)) {
-                    if (Prefs.plannedCalls(c).none { it.second.contains("wake", true) && day.format(Date(it.first)) == d })
+                if (!Prefs.wakeEnabled(c) || Calls.blocked(c, true)) {
+                    if (Calls.blocked(c, true) || Prefs.plannedCalls(c).none { it.second.contains("wake", true) && day.format(Date(it.first)) == d })
                         out.add(Logic.Issue("$d nowake", "no wake-up call before \"${first.text.take(40)}\" at ${Logic.hm(first.start)} on $d"))
                 } else if (first.start - wake < 60 && (off == 1 || m < wake)) out.add(Logic.Issue("$d latewake",
                     "wake-up ${Logic.hm(wake)} is too late for \"${first.text.take(40)}\" at ${Logic.hm(first.start)} on $d"))
@@ -130,17 +131,28 @@ object Mind {
     /** One thing only he can answer; each is asked at most once a day. Claude chat's question goes first. */
     fun question(c: Context, mode: String): String {
         if (mode == Scheduler.MODE_WAKE || Manager.isSpar(c, mode) || Prefs.currentReason(c).contains("follow-up")) return ""
+        val pick = openQuestion(c, tasksToo = true) ?: return ""
+        markAsked(c, pick.first)
+        return pick.second
+    }
+
+    /** The next question only he can answer, without marking it as asked. tasksToo = also overdue tasks (the review has cards for those). */
+    fun openQuestion(c: Context, tasksToo: Boolean = false): Pair<String, String>? {
         val asked = try { JSONObject(Prefs.askedIssues(c)) } catch (_: Exception) { JSONObject() }
         val now = System.currentTimeMillis()
-        fun free(k: String) = now - asked.optLong(k, 0L) > 20 * 3_600_000L
         val chat = Prefs.chatQuestion(c)
-        val pick = if (chat.isNotBlank()) "chat" to chat
-            else issues(c).firstOrNull { it.ask.isNotBlank() && free(it.key) }?.let { it.key to it.ask } ?: return ""
+        if (chat.isNotBlank()) return "chat" to chat
+        return issues(c).firstOrNull { it.ask.isNotBlank() && (tasksToo || !it.key.startsWith("overdue ")) && now - asked.optLong(it.key, 0L) > 20 * 3_600_000L }
+            ?.let { it.key to it.ask }
+    }
+
+    fun markAsked(c: Context, key: String) {
+        val asked = try { JSONObject(Prefs.askedIssues(c)) } catch (_: Exception) { JSONObject() }
+        val now = System.currentTimeMillis()
         val keep = JSONObject()
         asked.keys().forEach { k -> if (now - asked.optLong(k) < 7 * 86_400_000L) keep.put(k, asked.optLong(k)) }
-        Prefs.setAskedIssues(c, keep.put(pick.first, now).toString())
-        if (pick.first == "chat") Prefs.setChatQuestion(c, "")
-        return pick.second
+        Prefs.setAskedIssues(c, keep.put(key, now).toString())
+        if (key == "chat") Prefs.setChatQuestion(c, "")
     }
 
     // ---------- slips: her own failures ----------
