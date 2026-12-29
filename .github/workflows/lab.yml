@@ -22,4 +22,4 @@ jobs:
           curl -s https://huggingface.co/api/models/litert-community/gemma-4-E2B-it-litert-lm | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('lastModified'),d.get('gated'))"
       - name: run
         run: |
-          for V in $(cat versions.txt); do for C in full nocap notokens; do echo "##### $V $C"; timeout 300 gradle -q run -Plv=$V --args="/tmp/m.litertlm $C" 2>&1 | grep -vE 'Deprecated|incubating' | tail -25 || true; done; done
+          for V in $(cat versions.txt); do for C in full; do echo "##### $V $C"; timeout 420 gradle -q run -Plv=$V --args="/tmp/m.litertlm $C" 2>&1 | grep -vE 'Deprecated|incubating' | tail -25 || true; done; done
