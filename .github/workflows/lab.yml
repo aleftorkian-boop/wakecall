@@ -1,0 +1,25 @@
+name: Gemma lab (temporary)
+on: { push: { branches: [lab-gemma] } }
+permissions: { contents: read }
+jobs:
+  gemma:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: versions
+        run: |
+          for a in litertlm-android litertlm-jvm; do echo "== $a"; curl -s https://dl.google.com/dl/android/maven2/com/google/ai/edge/litertlm/$a/maven-metadata.xml | grep -oP '(?<=<version>)[^<]+' | tail -12 | tr '\n' ' '; echo; done
+          free -g | head -2
+      - name: model
+        run: |
+          curl -sL -o /tmp/m.litertlm -w 'http %{http_code} size %{size_download}\n' "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm?download=true"
+          head -c 64 /tmp/m.litertlm | xxd | head -4; sha256sum /tmp/m.litertlm
+          curl -s https://huggingface.co/api/models/litert-community/gemma-4-E2B-it-litert-lm | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('lastModified'),d.get('gated'))"
+      - name: run
+        run: |
+          for V in $(cat versions.txt); do for C in full nocap notokens; do echo "##### $V $C"; timeout 300 gradle -q run -Plv=$V --args="/tmp/m.litertlm $C" 2>&1 | grep -vE 'Deprecated|incubating' | tail -25 || true; done; done
