@@ -42,9 +42,9 @@ object Calls {
         val now = System.currentTimeMillis()
         val planned = Prefs.plannedCalls(c).filter { it.first > now && wanted(c, it.second) }
         if (wake && Prefs.wakeEnabled(c)) out.add("Daily wake-up at %02d:%02d".format(Locale.US, Prefs.wakeHour(c), Prefs.wakeMin(c)))
-        if (wake) planned.count { it.second.contains("wake", true) && !it.second.contains("follow-up") }.let { if (it > 0) out.add("$it one-time wake-up${if (it > 1) "s" else ""}") }
+        if (wake) planned.count { Logic.isWake(it.second) && !it.second.contains("follow-up") }.let { if (it > 0) out.add("$it one-time wake-up${if (it > 1) "s" else ""}") }
         if (rest) {
-            planned.count { !it.second.contains("wake", true) }.let { if (it > 0) out.add("$it planned call${if (it > 1) "s" else ""}") }
+            planned.count { !Logic.isWake(it.second) }.let { if (it > 0) out.add("$it planned call${if (it > 1) "s" else ""}") }
             if (Prefs.reviewOn(c)) out.add("Evening review at ${Prefs.reviewTime(c)} (text first)")
             if (Prefs.weekPlanOn(c)) out.add("Sunday planning at ${Prefs.weekPlanTime(c)} (text first)")
             if (Prefs.checkEnabled(c)) out.add("Random check-ins (text first)")

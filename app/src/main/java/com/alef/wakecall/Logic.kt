@@ -139,12 +139,25 @@ object Logic {
     /** level: 0 = calls on, 1 = only wake-ups ring, 2 = nothing rings. */
     fun callBlocked(level: Int, wake: Boolean) = level >= 2 || (level == 1 && !wake)
 
+    /**
+     * Does this reason ring as an alarm? Only if it starts as one ("Wake-up: exam", "Wake me …"), or he asked for it himself and said wake.
+     * A question like "Did you wake up at 08:30?" is just a text.
+     */
+    fun isWake(why: String): Boolean {
+        val s = cleanReason(why)
+        return Regex("^wake([- ]?up\\b|\\s+(me|him|alef)\\b|$)", RegexOption.IGNORE_CASE).containsMatchIn(s) ||
+            (why.startsWith("You asked: ") && s.contains("wake", ignoreCase = true) && !s.trim().endsWith("?"))
+    }
+
+    /** "How are you?" — a friend's question: never rings, no tasks. */
+    fun isPersonal(why: String) = Regex("^personal:|how are you|how do you feel|how are things with you", RegexOption.IGNORE_CASE).containsMatchIn(cleanReason(why))
+
     /** "Calls planned by Athena" off stops only calls she made up herself: his own requests, wake-ups and routine calls still ring. */
-    fun ringsWhenPlannedOff(why: String) = why.startsWith("You asked: ") || why.contains("wake", ignoreCase = true) ||
+    fun ringsWhenPlannedOff(why: String) = why.startsWith("You asked: ") || isWake(why) ||
         why.contains(AFTER_TEXT.trim()) || why.contains("Evening review", ignoreCase = true)
 
     /** Calls that ring straight away instead of sending a text first. */
-    fun ringsDirectly(why: String) = why.startsWith("You asked: ") || why.contains("wake", ignoreCase = true) ||
+    fun ringsDirectly(why: String) = why.startsWith("You asked: ") || isWake(why) ||
         why.contains(AFTER_TEXT.trim()) || why.contains("(retry)") || why.contains("follow-up")
 
     fun cleanReason(why: String): String {
@@ -155,7 +168,7 @@ object Logic {
 
     /** What the text message says for a call reason. */
     fun nudgeText(why: String): String {
-        val s = cleanReason(why)
+        val s = cleanReason(why).let { if (it.startsWith("Personal:", ignoreCase = true)) it.substring(9).trim() else it }
         if (s.startsWith("Spar:", ignoreCase = true)) {
             val topic = s.substringAfter(":").trim()
             return "Three quick questions${if (topic.isBlank()) "" else " on $topic"}? Tap to start."
@@ -185,6 +198,34 @@ object Logic {
         return if (h in 0..23 && min in 0..59) h * 60 + min else null
     }
 
+    /** Words Gemma or he uses instead of a clock time. */
+    fun partOfDay(t: String): Int? = when {
+        t.contains("morning", true) -> 9 * 60; t.contains("noon", true) && !t.contains("after", true) -> 12 * 60
+        t.contains("afternoon", true) -> 15 * 60; t.contains("evening", true) || t.contains("tonight", true) -> 19 * 60
+        t.contains("midnight", true) -> 23 * 60 + 59; else -> null }
+
+    /** "at 5" means 17:00, not five in the morning, unless he says so. said = his own words. */
+    fun humanTime(time: String, said: String): Int? {
+        val m = minute(time) ?: return partOfDay(time)
+        if (said.contains("midnight", true) && m == 0) return 23 * 60 + 59
+        if (m >= 8 * 60 || Regex("\\bam\\b|a\\.m|morning|night|\\b0\\d[:.]", RegexOption.IGNORE_CASE).containsMatchIn(said)) return m
+        return if (m >= 60) m + 12 * 60 else m
+    }
+
+    /** Plain requests the app understands without any AI: {"do":…} fields, or null. */
+    fun quick(text: String): Map<String, String>? {
+        val t = text.lowercase(Locale.US).trim().trimEnd('.', '!', '?', ' ')
+        if (Regex("^(hi|hello|hey|hey athena|hi athena|salam|selam|سلام|merhaba)$").matches(t)) return mapOf("do" to "hi")
+        if (Regex("^(what('?s| is)? (should i do |do i do )?(right )?(now|next)|what now)$").matches(t)) return mapOf("do" to "now")
+        if (Regex("(stop|no more|cancel)( all)?( the)?( calls| calling( me)?)$").containsMatchIn(t) && t.length < 40) return mapOf("do" to "stop_calls")
+        val day = Regex("\\b(today|tonight|tomorrow|mon(day)?|tue(sday)?|wed(nesday)?|thu(rsday)?|fri(day)?|sat(urday)?|sun(day)?)\\b").find(t)?.value
+        val time = Regex("\\b(\\d{1,2}[:.]\\d{2}|\\d{1,2} ?(am|pm))\\b").find(t)?.value ?: Regex("\\bat (\\d{1,2})\\b").find(t)?.groupValues?.get(1)
+        if (Regex("^(am i|will i be|are we|when am i) (free|busy)").containsMatchIn(t))
+            return mapOf("do" to "free", "day" to (day ?: "today"), "time" to (time ?: listOf("morning", "afternoon", "evening", "tonight").firstOrNull { t.contains(it) } ?: ""))
+        if (day != null && t.length < 45 && Regex("^(what('?s| is| do i have)?|whats|my|show( me)?)\\b.*\\b(plan|schedule|on|have|doing)\\b|^(today|tomorrow)$").containsMatchIn(t)) return mapOf("do" to "day", "day" to day)
+        return null
+    }
+
     private val COMMON = setOf("the", "and", "for", "with", "move", "task", "block", "today", "tomorrow", "from", "finish", "done", "add", "set")
     private fun keyWords(s: String) = words(s) - COMMON
 
@@ -197,6 +238,15 @@ object Logic {
         val best = score.maxOrNull() ?: return null
         if (best < 0.5 || score.count { it == best } != 1) return null
         return score.indexOf(best)
+    }
+
+    /** Did HE say something, or did the microphone only pick up her own sentence? */
+    fun heardHim(heard: String, herLine: String): Boolean {
+        fun w(s: String) = s.lowercase(Locale.US).split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotBlank() }
+        val h = w(heard)
+        if (h.isEmpty()) return false
+        if (h.size < 3) return true // "yes", "not yet"
+        return h.joinToString(" ") !in w(herLine).joinToString(" ")
     }
 
     // ---------- she drifts into another language (v13) ----------

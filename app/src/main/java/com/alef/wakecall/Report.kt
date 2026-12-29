@@ -87,6 +87,7 @@ object Report {
         if (chat.length() == 0) sb.append("(none)\n")
         for (i in maxOf(0, chat.length() - 10) until chat.length()) {
             val o = chat.getJSONObject(i)
+            if (o.optBoolean("p")) continue // personal check-ins stay on the phone
             sb.append(if (o.optString("r") == "user") "Alef: " else "Manager: ").append(o.optString("t").replace("\n", " ").take(300)).append("\n")
         }
 
@@ -233,7 +234,7 @@ object Report {
                 else (try { parser.parse(o.optString("at"))?.time } catch (_: Exception) { null } ?: return@mapNotNull null)
             if (at < now) return@mapNotNull null
             var why = o.optString("why").take(80)
-            if (o.optString("type") == "wake" && !why.contains("wake", ignoreCase = true)) why = "Wake-up: $why"
+            if (o.optString("type") == "wake" && !Logic.isWake(why)) why = "Wake-up: $why"
             if (o.optBoolean("asked") && !why.startsWith(ASKED)) why = ASKED + why
             // Calls from Claude chat: the in-app planner may not drop them.
             else if (o.optBoolean("chat") && !isProtected(why)) why = AUTO + why

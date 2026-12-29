@@ -49,24 +49,29 @@ object Talk {
 
     /** No internet, or Claude can't be reached. */
     fun offline(c: Context, text: String): Reply {
+        // Plain questions need no AI at all.
+        Logic.quick(text)?.let { q -> run(c, JSONObject(q as Map<*, *>), text)?.let { return it } }
         val j = if (LocalBrain.installed(c)) LocalBrain.command(c, text) else null
-        val r = j?.let { run(c, it) }
+        val r = j?.let { run(c, it, text) }
         if (r != null) return r
         Prefs.addLater(c, "He typed this without internet: $text")
         CatchUpJob.schedule(c)
-        return Reply("No internet. I saved it, and Claude sorts it when you're back online.")
+        // Say why, so a broken Gemma doesn't look like a missing connection.
+        val gemma = if (LocalBrain.installed(c) && j == null) " Gemma didn't answer." else ""
+        return Reply("${if (Offline.online(c)) "I can't reach Claude" else "No internet"}.$gemma I saved it for Claude. I can still answer \"what now\", \"what's on tomorrow\" or \"am I free Thursday at 19:30\".")
     }
 
     /** Carries out a command Gemma wrote. The app looks everything up itself; changes wait for his tap. null = not understood. */
-    fun run(c: Context, j: JSONObject): Reply? {
+    fun run(c: Context, j: JSONObject, original: String = ""): Reply? {
         val dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1
-        val off = Logic.dayOffset(j.optString("day"), dow); val min = Logic.minute(j.optString("time"))
+        val off = Logic.dayOffset(j.optString("day"), dow); val min = Logic.humanTime(j.optString("time"), original)
         val said = j.optString("task").trim()
         fun find(): Tasks.T? { val open = Tasks.open(c); return Logic.match(said, open.map { it.text })?.let { open[it] } }
         fun which(): Reply { val l = Tasks.open(c).take(4).joinToString("\n") { "• ${it.text}" }
             return Reply(if (l.isBlank()) "You have no open tasks." else "I'm not sure which one you mean:\n$l") }
         val nowMin = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
         return when (j.optString("do").lowercase(Locale.US)) {
+            "hi" -> Reply("Hi. No connection right now, so I only know what's on your phone. ${Answers.now(c)}")
             "now", "next" -> Reply(Answers.now(c))
             "day" -> Reply(Answers.forDay(c, off ?: 0))
             "free" -> Reply(Answers.free(c, off ?: 0, min))

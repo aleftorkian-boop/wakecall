@@ -126,6 +126,7 @@ class ManagerChatActivity : Activity() {
     private fun opener(i: android.content.Intent?) {
         val o = i?.getStringExtra("opener") ?: return
         i.removeExtra("opener")
+        Prefs.setPersonal(this, i.getBooleanExtra("personal", false))
         Nudge.answered(this)
         bubble("assistant", o); save("assistant", o)
     }

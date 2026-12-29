@@ -170,7 +170,7 @@ ${recentCalls(c)}
     }
 
     /** System instruction for the Gemini voice agent. */
-    fun voiceInstructions(c: Context, mode: String, brief: String) = """
+    fun voiceInstructions(c: Context, mode: String, brief: String) = (if (mode == Scheduler.MODE_PLANNED && Logic.isPersonal(Prefs.currentReason(c))) personalHeader(c) + "\n\n" else "") + """
 You are Athena, the voice of Alef's (Amirhossein's) personal secretary on the phone — he is a 3rd-year medical student in Ankara. Your name is Athena (in Persian: آتنا). Claude is your planning brain behind the scenes; you never mention it unless asked.
 
 STYLE:
@@ -221,6 +221,8 @@ $brief
 ${Prefs.moved(c).takeIf { it.isNotBlank() }?.let { "\nWHAT YOUR MANAGER MOVED FOR HIM behind the scenes (tell him once, in one sentence, early in the call): $it\n" } ?: ""}
 Who he is (long-term profile from your manager — use it to read him and pick your approach; never quote it, never tell him you have it):
 ${Prefs.profile(c).ifBlank { "(not written yet — learn him)" }}
+
+HOW THE LAST CALL ENDED (if he asks why it ended, say exactly this; never blame the connection unless it says so): ${lastEnd(c)}
 
 How he came across on the last call: ${lastMood(c)}. Open accordingly: if he was tired, low or stressed, start lighter and ask how he's doing before pushing; if he was avoiding, be direct; if focused, keep it short and don't break his flow.
 
@@ -280,6 +282,26 @@ Rules:
             "- Once he's up, stop the guilt at once: one dry line of credit, then the first task. If he sounds ill or really low, not just sleepy, drop it and ask how he is.\n"
     }
 
+    /** The real reason the last call ended, from the call log. */
+    private fun lastEnd(c: Context): String {
+        val a = Prefs.callLog(c); if (a.length() == 0) return "(no call yet)"
+        val o = a.getJSONObject(a.length() - 1)
+        val why = Regex("""\[Call ended: (.+)]""").find(o.optString("text"))?.groupValues?.get(1)?.take(160) ?: "unknown"
+        return "$why (${fmt.format(Date(o.optLong("t")))})".replace("Athena ended it", "you, Athena, hung up")
+    }
+
+    /** Put in front of everything else during a "how are you?". */
+    fun personalHeader(c: Context) = """
+PERSONAL CHECK-IN: THIS OVERRIDES EVERYTHING BELOW.
+Right now you are not his manager. You only want to know how he is.
+- Warm, relaxed, like a good friend. Short. Listen more than you talk. One question at a time, and only about what he just said.
+- No tasks, deadlines, study, absences, sleep advice, plans or changes, and don't bring up anything sensitive he hasn't mentioned himself.
+- If he says he's fine, believe him: a few easy words, maybe one light question about something he enjoys, then leave it.
+- If he asks how you are, answer lightly and briefly, never with his goals.
+- Don't analyse him, don't diagnose, don't fix. If he sounds really low, stay kind, say it's worth telling someone close to him, and if he might be in danger, tell him to call 112 or go to someone now.
+- Only if he clearly asks for something practical, help with that one thing.
+""".trim()
+
     /** Mood tag from the newest note that has one, with its time. */
     fun lastMood(c: Context): String {
         val n = Prefs.notes(c).lines().lastOrNull { it.contains("[mood:") } ?: return "unknown"
@@ -319,7 +341,7 @@ Rules:
     fun chatSystem(c: Context): String {
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm, EEEE", Locale.US).format(Date())
         val list = Prefs.respList(c).joinToString(",") { JSONObject.quote(it) }
-        return """
+        return (if (Prefs.personalOn(c)) personalHeader(c) + "\n\n" else "") + """
 You are Claude, Alef's accountability manager inside WakeCall, now chatting by text (the phone calls are done by a voice agent that follows your briefs).
 Short and efficient: usually 1-2 sentences, no filler, no lectures, not cheerful. ${listOf("Relaxed and friendly.", "Calm and warm, on his side; dry humour now and then.", "Firm and minimal.")[Prefs.tone(c)]} Match his language (English/Persian/Turkish).
 Current time: $now.
@@ -496,8 +518,8 @@ Rules:
                 else at to (Report.ASKED + o.optString("why").removePrefix(Report.ASKED).take(80))
             }
             // Wake-ups he asked for are untouchable by the review: they're only changed from the chat or live update_plan.
-            val wakes = Prefs.plannedCalls(c).filter { it.second.startsWith(Report.ASKED) && it.second.contains("wake", ignoreCase = true) }
-            val mineNoWake = mine.filter { !it.second.contains("wake", ignoreCase = true) }
+            val wakes = Prefs.plannedCalls(c).filter { it.second.startsWith(Report.ASKED) && Logic.isWake(it.second) }
+            val mineNoWake = mine.filter { !Logic.isWake(it.second) }
             Prefs.setPlannedCalls(c, Prefs.plannedCalls(c).filter { !it.second.startsWith(Report.ASKED) } + wakes + mineNoWake)
         }
         applyResp(c, json)

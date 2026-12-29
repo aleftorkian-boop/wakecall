@@ -38,7 +38,7 @@ object Widgets {
             }.timeInMillis
             l.add(t to "Wake-up call")
         }
-        l.addAll(Prefs.plannedCalls(c).filter { it.first > now && Calls.wanted(c, it.second) && !Calls.blocked(c, it.second.contains("wake", true)) })
+        l.addAll(Prefs.plannedCalls(c).filter { it.first > now && Calls.wanted(c, it.second) && !Calls.blocked(c, Logic.isWake(it.second)) })
         return l.minByOrNull { it.first }?.let { it.first to Logic.cleanReason(it.second) }
     }
 

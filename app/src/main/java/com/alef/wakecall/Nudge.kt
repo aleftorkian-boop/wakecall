@@ -38,7 +38,9 @@ object Nudge {
         val text = body.ifBlank { if (review) {
             "$n thing${if (n > 1) "s" else ""} to go over before tomorrow. About a minute."
         } else Logic.nudgeText(why) }
-        val callLater = !Calls.blocked(c, wake = false)
+        // "How are you?" never turns into a ringing phone.
+        val personal = Logic.isPersonal(reason)
+        val callLater = !personal && !Calls.blocked(c, wake = false)
         Prefs.setNudge(c, JSONObject().put("why", reason).put("at", System.currentTimeMillis()).put("review", review).toString())
 
         val nm = c.getSystemService(NotificationManager::class.java)
@@ -49,9 +51,9 @@ object Nudge {
         val open = PendingIntent.getActivity(c, 610, when {
             review -> Intent(c, ReviewActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             spar -> callIntent
-            else -> Intent(c, ManagerChatActivity::class.java).putExtra("opener", text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            else -> Intent(c, ManagerChatActivity::class.java).putExtra("opener", text).putExtra("personal", personal).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }, flags)
-        val b = Notification.Builder(c, if (callLater) CH else CH_QUIET)
+        val b = Notification.Builder(c, if (callLater || personal) CH else CH_QUIET)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle("Athena")
             .setContentText(text)
@@ -69,7 +71,7 @@ object Nudge {
             b.addAction(Notification.Action.Builder(null, "Reply", replyPi)
                 .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("Answer Athena").build()).build())
         }
-        if (!spar) b.addAction(Notification.Action.Builder(null, "Talk instead", PendingIntent.getActivity(c, 612, callIntent, flags)).build())
+        if (!spar) b.addAction(Notification.Action.Builder(null, if (personal) "Talk" else "Talk instead", PendingIntent.getActivity(c, 612, callIntent, flags)).build())
         try { nm.notify(ID, b.build()) } catch (_: Exception) { }
 
         if (callLater) {
@@ -111,6 +113,7 @@ class NudgeReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val text = RemoteInput.getResultsFromIntent(i)?.getCharSequence(Nudge.KEY_REPLY)?.toString()?.trim().orEmpty()
         if (text.isBlank()) return
+        Prefs.setPersonal(c, Logic.isPersonal(i.getStringExtra("why") ?: ""))
         val app = c.applicationContext
         val why = i.getStringExtra("why") ?: ""
         Nudge.answered(app, keepNotification = true)

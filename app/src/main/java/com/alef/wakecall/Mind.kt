@@ -35,7 +35,7 @@ object Mind {
         val left = Schedule.blocks(c, 0).filter { it.end > now }
             .joinToString("; ") { "${hm.format(Date(it.start))}-${hm.format(Date(it.end))} ${it.title.take(45)}" }
         val block = if (Watchdog.planFresh(c)) Watchdog.todayBlocks(c).filter { it.second > m }.minByOrNull { it.first } else null
-        val call = Prefs.plannedCalls(c).firstOrNull { it.first > now && Calls.wanted(c, it.second) && !Calls.blocked(c, it.second.contains("wake", true)) }
+        val call = Prefs.plannedCalls(c).firstOrNull { it.first > now && Calls.wanted(c, it.second) && !Calls.blocked(c, Logic.isWake(it.second)) }
         val sb = StringBuilder()
         sb.append("- Still fixed today: ${left.ifBlank { "nothing" }}\n")
         sb.append("- ${if (block != null && block.first <= m) "Plan block now" else "Next plan block"}: " +
@@ -85,7 +85,7 @@ object Mind {
             val wake = Prefs.wakeHour(c) * 60 + Prefs.wakeMin(c)
             if (Prefs.wakeEnabled(c) && lo > wake) {
                 val calls = Prefs.plannedCalls(c)
-                val bad = calls.filter { !it.second.startsWith(Report.ASKED) && !it.second.contains("wake", true) && minOf(it.first).let { m -> m >= lo || m < wake } }
+                val bad = calls.filter { !it.second.startsWith(Report.ASKED) && !Logic.isWake(it.second) && minOf(it.first).let { m -> m >= lo || m < wake } }
                 if (bad.isNotEmpty()) {
                     Prefs.setPlannedCalls(c, calls - bad.toSet()); Scheduler.schedulePlanned(c)
                     bad.forEach { fixed.add("dropped her ${hm.format(Date(it.first))} call (inside his sleep)") }
@@ -105,7 +105,7 @@ object Mind {
                 if (first.start >= 12 * 60 || (off == 0 && m > first.start)) continue
                 val d = day.format(Date(now + off * 86_400_000L))
                 if (!Prefs.wakeEnabled(c) || Calls.blocked(c, true)) {
-                    if (Calls.blocked(c, true) || Prefs.plannedCalls(c).none { it.second.contains("wake", true) && day.format(Date(it.first)) == d })
+                    if (Calls.blocked(c, true) || Prefs.plannedCalls(c).none { Logic.isWake(it.second) && day.format(Date(it.first)) == d })
                         out.add(Logic.Issue("$d nowake", "no wake-up call before \"${first.text.take(40)}\" at ${Logic.hm(first.start)} on $d"))
                 } else if (first.start - wake < 60 && (off == 1 || m < wake)) out.add(Logic.Issue("$d latewake",
                     "wake-up ${Logic.hm(wake)} is too late for \"${first.text.take(40)}\" at ${Logic.hm(first.start)} on $d"))

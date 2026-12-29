@@ -10,8 +10,8 @@ android {
         applicationId = "com.alef.wakecall"
         minSdk = 27
         targetSdk = 34
-        versionCode = 73
-        versionName = "13.0"
+        versionCode = 74
+        versionName = "13.1"
     }
     signingConfigs {
         create("fixed") {
@@ -35,6 +35,6 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1") // Gemma on the phone; needs Kotlin 2.3+
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1") // Gemma on the phone; 0.18 can't read the current model file
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

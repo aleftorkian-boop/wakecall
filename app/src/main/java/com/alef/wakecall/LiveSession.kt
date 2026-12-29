@@ -59,8 +59,8 @@ class LiveSession(private val c: Context, private val instructions: String, priv
         fun onReady()
         fun onSaid(piece: String)
         fun onHeard(piece: String)
-        /** Return what the voice gets back. */
-        fun onTool(name: String, args: JSONObject): JSONObject
+        /** Call reply (once) with what the voice gets back. */
+        fun onTool(name: String, args: JSONObject, reply: (JSONObject) -> Unit)
         fun onTurnEnd()
         fun onFailed(why: String)
     }
@@ -146,9 +146,8 @@ class LiveSession(private val c: Context, private val instructions: String, priv
                 val call = calls.getJSONObject(i)
                 main.post {
                     if (closed) return@post
-                    val res = cb.onTool(call.optString("name"), call.optJSONObject("args") ?: JSONObject())
-                    w.send(JSONObject().put("toolResponse", JSONObject().put("functionResponses", JSONArray().put(
-                        JSONObject().put("id", call.optString("id")).put("name", call.optString("name")).put("response", res)))).toString())
+                    cb.onTool(call.optString("name"), call.optJSONObject("args") ?: JSONObject()) { res -> if (!closed) w.send(JSONObject().put("toolResponse", JSONObject().put("functionResponses", JSONArray().put(
+                        JSONObject().put("id", call.optString("id")).put("name", call.optString("name")).put("response", res)))).toString()) }
                 }
             }
         }

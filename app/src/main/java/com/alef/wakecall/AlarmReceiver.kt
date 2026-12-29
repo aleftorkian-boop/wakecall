@@ -94,7 +94,7 @@ class AlarmReceiver : BroadcastReceiver() {
     private fun planned(c: Context) {
         val reason = Scheduler.popPlanned(c) ?: return
         val now = System.currentTimeMillis()
-        val wake = reason.contains("wake", ignoreCase = true)
+        val wake = Logic.isWake(reason)
         val followUp = reason.contains("follow-up")
         val asked = reason.startsWith(Report.ASKED)
         if (quiet(c) && !wake) return

@@ -77,7 +77,7 @@ object Prefs {
         fun prot(w: String) = w.startsWith("You asked: ") || w.startsWith("Auto: ")
         // Merge calls < 10 min apart (a wake-up always wins, then the protected one), never drop his own/auto calls, max 8 total.
         val merged = mutableListOf<Pair<Long, String>>()
-        for (call in l.sortedWith(compareBy<Pair<Long, String>> { !it.second.contains("wake", true) }.thenBy { !prot(it.second) }.thenBy { it.first })) {
+        for (call in l.sortedWith(compareBy<Pair<Long, String>> { !Logic.isWake(it.second) }.thenBy { !prot(it.second) }.thenBy { it.first })) {
             if (merged.none { kotlin.math.abs(it.first - call.first) < 10 * 60_000L }) merged.add(call)
         }
         val mine = merged.filter { prot(it.second) }
@@ -105,7 +105,11 @@ object Prefs {
     fun mgrChat(c: Context): JSONArray = try { JSONArray(p(c).getString("mgrChat", "[]")) } catch (_: Exception) { JSONArray() }
     fun setMgrChat(c: Context, a: JSONArray) {
         val out = JSONArray()
-        for (i in maxOf(0, a.length() - 40) until a.length()) out.put(a.get(i))
+        for (i in maxOf(0, a.length() - 40) until a.length()) {
+            // The newest line is marked while a personal check-in is on, so it never leaves the phone in a report.
+            if (i == a.length() - 1 && personalOn(c)) a.optJSONObject(i)?.put("p", true)
+            out.put(a.get(i))
+        }
         p(c).edit().putString("mgrChat", out.toString()).apply()
     }
 
@@ -324,6 +328,10 @@ object Prefs {
     fun setReviewedDay(c: Context, v: String) = put(c, "reviewedDay", v)
     fun reviewVoice(c: Context) = p(c).getBoolean("reviewVoice", true)
     fun setReviewVoice(c: Context, v: Boolean) = p(c).edit().putBoolean("reviewVoice", v).apply()
+    /** After a personal check-in the chat stays personal for a while. */
+    fun personalOn(c: Context) = System.currentTimeMillis() < p(c).getLong("personalUntil", 0L)
+    fun setPersonal(c: Context, on: Boolean) = p(c).edit().putLong("personalUntil", if (on) System.currentTimeMillis() + 2 * 3_600_000L else 0L).apply()
+    fun personalNote(c: Context) { addNote(c, java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date()) + ": Personal check-in. Private, not a commitment.") }
     /** How often each task was pushed to another day: {"task text": n}. */
     fun moves(c: Context) = s(c, "moves", "{}")
     fun setMoves(c: Context, v: String) = put(c, "moves", v)

@@ -122,12 +122,16 @@ TASKS:
 ${Tasks.open(c).take(12).joinToString("\n") { "- ${it.text.take(70)}" }.ifBlank { "(none)" }}
 """.trim()
 
-    /** Blocking, up to 45 s the first time (the model has to load). null = no usable command. */
+    /** Why the last try failed, in the library's own words. "" = it worked. */
+    @Volatile var lastError = ""; private set
+
+    /** Blocking, up to 45 s the first time (the model has to load). null = no usable command, see [lastError]. */
     fun command(c: Context, text: String): JSONObject? {
-        val raw = run(c, prompt(c), text.take(400)) ?: return null
+        lastError = ""
+        val raw = run(c, prompt(c), text.take(400)) ?: run { if (lastError.isBlank()) lastError = "Gemma stopped or took too long"; return null }
         val i = raw.indexOf('{'); val j = raw.indexOf('}', maxOf(i, 0))
-        if (i < 0 || j <= i) return null
-        return try { JSONObject(raw.substring(i, j + 1)) } catch (_: Exception) { null }
+        if (i < 0 || j <= i) { lastError = "no command in: ${raw.take(80)}"; return null }
+        return try { JSONObject(raw.substring(i, j + 1)) } catch (_: Exception) { lastError = "unreadable: ${raw.take(80)}"; null }
     }
 
     private var conn: ServiceConnection? = null
@@ -148,7 +152,7 @@ ${Tasks.open(c).take(12).joinToString("\n") { "- ${it.text.take(70)}" }.ifBlank 
             if (!up.await(5, TimeUnit.SECONDS)) { release(app); return null }
         }
         val done = CountDownLatch(1); var out: String? = null
-        val back = Messenger(Handler(Looper.getMainLooper()) { m -> out = m.data.getString("text"); done.countDown(); true })
+        val back = Messenger(Handler(Looper.getMainLooper()) { m -> out = m.data.getString("text"); m.data.getString("error")?.let { lastError = it }; done.countDown(); true })
         val r = remote
         try {
             // If Gemma crashes, only its own process dies; stop waiting then.
@@ -173,24 +177,27 @@ class BrainService : Service() {
 
     private fun work(m: Message) {
         val d = m.data; val back = m.replyTo
+        var error = ""
         val text = try {
             val e = engine ?: load(d.getString("path") ?: "").also { engine = it }
             e.createConversation(ConversationConfig(systemInstruction = Contents.of(d.getString("system") ?: ""),
                 samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0), maxOutputToken = 80))
                 .use { it.sendMessage(d.getString("text") ?: "").toString() }
-        } catch (t: Throwable) { "" }
-        try { back?.send(Message.obtain(null, 2).apply { data = Bundle().apply { putString("text", text) } }) } catch (_: Exception) { }
+        } catch (t: Throwable) { error = (gpuError + "\n" + (t.message ?: t.javaClass.simpleName)).trim().take(600); "" }
+        try { back?.send(Message.obtain(null, 2).apply { data = Bundle().apply { putString("text", text); if (error.isNotBlank()) putString("error", error) } }) } catch (_: Exception) { }
     }
+
+    private var gpuError = ""
 
     /** GPU first. If the GPU ever killed this process, the marker is still there and the CPU is used from then on. */
     private fun load(path: String): Engine {
-        val bad = File(filesDir, "gemma_gpu_failed")
+        val bad = File(filesDir, "gemma_gpu_failed_19")
         if (!bad.exists()) {
             bad.createNewFile()
             try {
                 val e = Engine(EngineConfig(modelPath = path, backend = Backend.GPU(), maxNumTokens = 1536, cacheDir = cacheDir.path))
                 e.initialize(); bad.delete(); return e
-            } catch (_: Throwable) { }
+            } catch (t: Throwable) { gpuError = "GPU: " + (t.message ?: t.javaClass.simpleName).take(250) }
         }
         return Engine(EngineConfig(modelPath = path, backend = Backend.CPU(), maxNumTokens = 1536, cacheDir = cacheDir.path)).also { it.initialize() }
     }

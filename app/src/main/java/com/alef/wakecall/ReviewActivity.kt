@@ -37,6 +37,9 @@ class ReviewActivity : Activity() {
     private var ttsReady = false
     private val said = StringBuilder(); private val heard = StringBuilder()
     private val transcript = StringBuilder()
+    private val sinceCard = StringBuilder() // his words since this card came up
+    private var asked = false; private var cardAt = System.currentTimeMillis()
+    private fun newCard() { sinceCard.clear(); asked = false; cardAt = System.currentTimeMillis() }
     private var newTurn = true
     private var spoke = false          // he said something out loud
     private var saved = false
@@ -166,7 +169,7 @@ class ReviewActivity : Activity() {
             flash = System.currentTimeMillis() + 900
             main.postDelayed({ if (!isDestroyed) render() }, 920)
         }
-        heard.clear()
+        heard.clear(); newCard()
         if (flow.finished) done()
         render()
         return s
@@ -178,7 +181,7 @@ class ReviewActivity : Activity() {
         val o = flow.back()
         if (whole && o == null) return
         if (o != null && undo.isNotEmpty()) Review.undo(this, undo.removeAt(undo.size - 1))
-        flash = 0; saved = false; note = ""
+        flash = 0; saved = false; note = ""; newCard()
         render()
         live?.cutIn("[He went one card back on the screen. ${flow.brief()}]")
     }
@@ -251,9 +254,13 @@ class ReviewActivity : Activity() {
         override fun onReady() { voice = Voice.LIVE; silence.start(System.currentTimeMillis()); render() }
         override fun onSaid(piece: String) {
             if (newTurn) { said.clear(); newTurn = false; heard.clear() }
+            asked = true
             said.append(piece); caption.text = said.toString().trim()
         }
-        override fun onHeard(piece: String) { spoke = true; heard.append(piece); silence.reply(System.currentTimeMillis()); log("Alef", piece) }
+        override fun onHeard(piece: String) { spoke = true; heard.append(piece)
+            // The tail of his last answer can still be arriving: it belongs to the old card until she has asked the new one.
+            if (asked || System.currentTimeMillis() - cardAt > 4_000) sinceCard.append(piece)
+            silence.reply(System.currentTimeMillis()); log("Alef", piece) }
         override fun onTurnEnd() {
             val text = said.toString().trim()
             if (!newTurn && text.isNotBlank()) {
@@ -264,7 +271,20 @@ class ReviewActivity : Activity() {
             if (flow.finished) main.postDelayed({ closeVoiceWhenQuiet() }, 300)
         }
         override fun onFailed(why: String) { if (flow.finished) { live = null; voice = Voice.TAP; AudioRoute.leaveCall(this@ReviewActivity); render() } else tapMode("My voice is gone ($why). Tap your answers") }
-        override fun onTool(name: String, args: JSONObject): JSONObject = tool(name, args)
+        override fun onTool(name: String, args: JSONObject, reply: (JSONObject) -> Unit) {
+            if (name != "answer_card") { reply(tool(name, args)); return }
+            // His words can arrive a moment after her decision. Wait briefly; without any words from him nothing is saved.
+            val i = flow.i; val st = flow.stage; val t0 = System.currentTimeMillis()
+            fun check() {
+                if (isDestroyed) return
+                if (flow.i != i || flow.stage != st) { reply(JSONObject().put("saved", false).put("next", flow.brief())); return }
+                if (Logic.heardHim(sinceCard.toString(), said.toString())) { reply(tool(name, args)); return }
+                if (System.currentTimeMillis() - t0 < 1_500) { main.postDelayed({ check() }, 120); return }
+                Mind.slip(this@ReviewActivity, "answered for him", flow.card?.label ?: "")
+                reply(JSONObject().put("saved", false).put("problem", "He has not said anything yet. You must not answer for him. Say nothing more now and wait for him."))
+            }
+            check()
+        }
     }
 
     private fun closeVoiceWhenQuiet() {
@@ -303,7 +323,7 @@ class ReviewActivity : Activity() {
         return out.put("error", "unknown function")
     }
 
-    private fun goBackQuiet() { val o = flow.back(); if (o != null && undo.isNotEmpty()) Review.undo(this, undo.removeAt(undo.size - 1)); flash = 0; saved = false; render() }
+    private fun goBackQuiet() { val o = flow.back(); if (o != null && undo.isNotEmpty()) Review.undo(this, undo.removeAt(undo.size - 1)); flash = 0; saved = false; newCard(); render() }
 
     private fun tools(): JSONArray {
         fun str(d: String) = JSONObject().put("type", "STRING").put("description", d)
@@ -329,6 +349,7 @@ HOW IT WORKS
 - One question per turn, always. Never ask two things, never read a list, never repeat what he said, no speeches.
 - Didn't happen: no lecture and no "why". The app tells you what to ask next.
 - If he says when it will happen instead, use status "move" with the exact date and time. Today is ${Answers.day(0)} (${java.text.SimpleDateFormat("EEEE, HH:mm", Locale.US).format(java.util.Date())}).
+- Never answer for him. Silence, noise or your own voice is not an answer: wait. The app rejects answers it didn't hear.
 - If his answer is unclear, ask once in fewer words. Never guess an answer.
 - If he brings up something new, call remember, then go on with the card.
 - Text in [brackets] comes from the app, not from him. Never read it out.

@@ -692,7 +692,7 @@ class MainActivity : Activity() {
         val l = mutableListOf<Pair<Long, String>>()
         nextWake()?.let { l.add(it to "Wake-up call") }
         val now = System.currentTimeMillis()
-        l.addAll(Prefs.plannedCalls(this).filter { it.first > now && Calls.wanted(this, it.second) && !Calls.blocked(this, it.second.contains("wake", true)) }
+        l.addAll(Prefs.plannedCalls(this).filter { it.first > now && Calls.wanted(this, it.second) && !Calls.blocked(this, Logic.isWake(it.second)) }
             .map { it.first to it.second.ifBlank { "Check-in" } })
         return l.sortedBy { it.first }.take(6)
     }
@@ -967,7 +967,7 @@ class MainActivity : Activity() {
             val s = (System.currentTimeMillis() - t0) / 1000.0
             val r = j?.let { Talk.run(app, it) }
             runOnUiThread { if (!isDestroyed) AlertDialog.Builder(this).setTitle(if (r == null) "Didn't work" else "Works")
-                .setMessage("Gemma: ${j ?: "no answer"}\nAthena: ${r?.text ?: "–"}\n${"%.1f".format(Locale.US, s)} s (the first time includes loading)").setPositiveButton("OK", null).show() }
+                .setMessage("Gemma: ${j ?: "no answer"}\nAthena: ${r?.text ?: "–"}\n${if (LocalBrain.lastError.isBlank()) "" else "Reason: ${LocalBrain.lastError.take(300)}\n"}${"%.1f".format(Locale.US, s)} s (the first time includes loading)").setPositiveButton("OK", null).show() }
         }.start()
     }
 
