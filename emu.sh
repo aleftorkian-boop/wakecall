@@ -28,12 +28,13 @@ $A/.AssistActivity -a android.intent.action.ASSIST >/dev/null; sleep 2
 # Gemma, no internet
 M=/sdcard/Android/data/$P/files/models; adb shell mkdir -p $M; adb push /tmp/m.litertlm $M/gemma-4-E2B-it.litertlm | tail -1; adb shell chown -R $U /data/media/0/Android/data/$P 2>/dev/null; adb shell ls -la $M
 ask(){ tap "Type to Athena"; sleep 1; adb shell input text "$(echo "$1" | sed 's/ /%s/g')"; adb shell input keyevent ENTER; }
-ask "move the cover draft to friday 2pm"; for i in $(seq 1 14); do sleep 5; dump; grep -q 'Move it' u.xml && { echo "GEMMA OK after $((i*5)) s"; break; }; done; shot 4_gemma; grep -oE 'text="[^"]{3,}"' u.xml | head -20
+ask "move the cover draft to friday 2pm"; for i in $(seq 1 24); do sleep 5; dump; grep -q 'Move it' u.xml && { echo "GEMMA OK after $((i*5)) s"; break; }; done; shot 4_gemma; grep -oE 'text="[^"]{3,}"' u.xml | head -20
 tap "Yes"; sleep 1; shot 5_moved
-ask "remind me to buy a sim card on saturday at 5"; for i in $(seq 1 12); do sleep 2; dump; grep -q 'Add this' u.xml && { echo "SECOND after $((i*2)) s"; break; }; done; shot 6_add
+ask "remind me to buy a sim card on saturday at 5"; for i in $(seq 1 25); do sleep 2; dump; grep -q 'Add this' u.xml && { echo "SECOND after $((i*2)) s"; break; }; done; shot 6_add
 echo "--- chat"; adb shell cat $D/wakecall.xml | grep -oE '"mgrChat">[^<]*' | sed "s/&quot;/\"/g"
 adb logcat -d | grep -E "litert|BrainService|tflite" | grep -iE "gpu|cpu|error|creat" | head -12
 adb shell ps -A | grep wakecall
 
-echo "--- brain log"; adb logcat -d | grep -E "AthenaGemma" | head -30; BP=$(adb logcat -d | grep -m1 "LiteRT environment" | awk '{print $3}'); adb logcat -d --pid=$BP | grep -vE "GC|Zygote" | cut -c1-260 | tail -60
+echo "--- brain log"; adb logcat -d | grep -E "AthenaGemma" | head -30; BP=$(adb logcat -d | grep -m1 "LiteRT environment" | awk '{print $3}'); adb logcat -d --pid=$BP | grep -vE "GC|Zygote" | cut -c1-260 | grep -v "buffer requirements" | tail -12
+adb shell du -sh /data/data/$P/cache; adb shell ls -la /data/data/$P/cache | head
 echo LABEND; exit 0
