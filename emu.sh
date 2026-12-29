@@ -22,6 +22,9 @@ P
 dump(){ adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb pull /sdcard/u.xml u.xml >/dev/null 2>&1; }
 tap(){ dump; X=$(tapt "$1"); echo "tap '$1' at $X"; [ "$X" != "0 0" ] && adb shell input tap $X; }
 tap "What now?"; sleep 1; shot 3_whatnow
+# the text notification, before the review is done
+adb shell am broadcast -n $P/.AlarmReceiver --es mode routine_review; sleep 2; adb shell am broadcast -n $P/.AlarmReceiver --es mode planned; adb shell cmd statusbar expand-notifications; sleep 2; shot 14_text; adb shell cmd statusbar collapse; sleep 1
+$A/.AssistActivity -a android.intent.action.ASSIST >/dev/null; sleep 2
 # Gemma, no internet
 M=/sdcard/Android/data/$P/files/models; adb shell mkdir -p $M; adb push /tmp/m.litertlm $M/gemma-4-E2B-it.litertlm | tail -1; adb shell chown -R $U /data/media/0/Android/data/$P 2>/dev/null; adb shell ls -la $M
 ask(){ tap "Type to Athena"; sleep 1; adb shell input text "$(echo "$1" | sed 's/ /%s/g')"; adb shell input keyevent ENTER; }
@@ -31,15 +34,6 @@ ask "remind me to buy a sim card on saturday at 5"; for i in $(seq 1 12); do sle
 echo "--- chat"; adb shell cat $D/wakecall.xml | grep -oE '"mgrChat">[^<]*' | sed "s/&quot;/\"/g"
 adb logcat -d | grep -E "litert|BrainService|tflite" | grep -iE "gpu|cpu|error|creat" | head -12
 adb shell ps -A | grep wakecall
-adb shell input keyevent BACK; adb shell input keyevent BACK
-$A/.ReviewActivity; sleep 4; shot 7_review; tap "Not done"; sleep 2; shot 8_when; tap "Tomorrow"; sleep 2; tap "Done"; sleep 2; shot 9_plan; tap "Still good"; sleep 2; shot 10_done; sleep 7
-adb shell am force-stop $P; adb shell input keyevent HOME
-$A/.OfflineAlarmActivity --ez test true; sleep 6; shot 11_alarm; adb shell dumpsys audio | grep -iE 'USAGE_ALARM.*started|state:started' | head -4
-dump; X=$(tapt "Athena"); echo owl $X; adb shell input swipe $X $X 3600; sleep 2; shot 12_alarm_off
-adb shell am force-stop $P
-$A/.RingActivity --es mode planned --ez test true; sleep 3; shot 13_ring; adb shell am force-stop $P; $A/.MainActivity >/dev/null; sleep 2
-adb shell am broadcast -n $P/.AlarmReceiver --es mode routine_review; sleep 3; adb shell cmd statusbar expand-notifications; sleep 2; shot 14_text; adb shell cmd statusbar collapse
-adb shell dumpsys alarm | grep -A3 "$P" | grep -iE 'origWhen|RTC_WAKEUP' | head -8
-echo "--- prefs"; adb shell cat $D/wakecall.xml | grep -oE '"(planned|tasks|nudge|reviewedDay)">[^<]*' | cut -c1-600
-echo "--- crashes"; adb logcat -d | grep -E 'FATAL EXCEPTION|AndroidRuntime|Fatal signal|am_crash|ANR in' | head -30
-exit 0
+
+echo "--- brain log"; adb logcat -d | grep -E "AthenaGemma" | head -30; BP=$(adb logcat -d | grep -m1 "LiteRT environment" | awk '{print $3}'); adb logcat -d --pid=$BP | grep -vE "GC|Zygote" | cut -c1-260 | tail -60
+echo LABEND; exit 0
