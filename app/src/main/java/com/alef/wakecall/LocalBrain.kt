@@ -125,7 +125,7 @@ ${Tasks.open(c).take(12).joinToString("\n") { "- ${it.text.take(70)}" }.ifBlank 
     /** Why the last try failed, in the library's own words. "" = it worked. */
     @Volatile var lastError = ""; private set
 
-    /** Blocking, up to 45 s the first time (the model has to load). null = no usable command, see [lastError]. */
+    /** Blocking, up to 90 s the first time (the model has to load). null = no usable command, see [lastError]. */
     fun command(c: Context, text: String): JSONObject? {
         lastError = ""
         val raw = run(c, prompt(c), text.take(400)) ?: run { if (lastError.isBlank()) lastError = "Gemma stopped or took too long"; return null }
@@ -159,7 +159,7 @@ ${Tasks.open(c).take(12).joinToString("\n") { "- ${it.text.take(70)}" }.ifBlank 
             r?.binder?.linkToDeath({ done.countDown() }, 0)
             r?.send(Message.obtain(null, 1).apply { data = Bundle().apply { putString("system", system); putString("text", text); putString("path", file(app).path) }; replyTo = back }) ?: return null
         } catch (_: Exception) { release(app); return null }
-        done.await(45, TimeUnit.SECONDS)
+        done.await(90, TimeUnit.SECONDS) // the very first load prepares files and can be slow
         if (out == null) release(app) else main.postDelayed({ release(app) }, 3 * 60_000L) // give the memory back after 3 quiet minutes
         return out?.takeIf { it.isNotBlank() }
     }
@@ -177,31 +177,45 @@ class BrainService : Service() {
 
     private fun work(m: Message) {
         val d = m.data; val back = m.replyTo
+        val path = d.getString("path") ?: ""; val system = d.getString("system") ?: ""; val said = d.getString("text") ?: ""
         var error = ""
-        val text = try {
-            val e = engine ?: load(d.getString("path") ?: "").also { engine = it }
-            e.createConversation(ConversationConfig(systemInstruction = Contents.of(d.getString("system") ?: ""),
-                samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0), maxOutputToken = 80))
-                .use { it.sendMessage(d.getString("text") ?: "").toString() }
-        } catch (t: Throwable) { error = (gpuError + "\n" + (t.message ?: t.javaClass.simpleName)).trim().take(600); "" }
+        val text = try { answer(path, system, said) } catch (t: Throwable) {
+            error = (gpuError + "\n" + (t.message ?: t.javaClass.simpleName)).trim().take(600)
+            drop(); ""
+        }
         if (error.isNotBlank()) android.util.Log.w("AthenaGemma", error)
         try { back?.send(Message.obtain(null, 2).apply { data = Bundle().apply { putString("text", text); if (error.isNotBlank()) putString("error", error) } }) } catch (_: Exception) { }
     }
 
     private var gpuError = ""
+    private var onGpu = false
 
-    /** GPU first. If the GPU ever killed this process, the marker is still there and the CPU is used from then on. */
-    private fun load(path: String): Engine {
+    /**
+     * GPU first. The library may accept the GPU while loading and fail only on the first message, so a failure there
+     * also moves to the CPU and asks again. If the GPU kills the whole process, the marker is still there and the CPU is used from then on.
+     */
+    private fun answer(path: String, system: String, said: String): String {
         val bad = File(filesDir, "gemma_gpu_failed_19")
-        if (!bad.exists()) {
+        if (engine == null && !bad.exists()) {
             bad.createNewFile()
-            try {
-                val e = Engine(EngineConfig(modelPath = path, backend = Backend.GPU(), maxNumTokens = 1536, cacheDir = cacheDir.path))
-                e.initialize(); bad.delete(); return e
-            } catch (t: Throwable) { gpuError = "GPU: " + (t.message ?: t.javaClass.simpleName).take(250) }
+            try { engine = load(path, Backend.GPU()); onGpu = true } catch (t: Throwable) { gpuError = "GPU: " + why(t) }
         }
-        return Engine(EngineConfig(modelPath = path, backend = Backend.CPU(), maxNumTokens = 1536, cacheDir = cacheDir.path)).also { it.initialize() }
+        if (engine != null && onGpu) {
+            try { val r = say(system, said); bad.delete(); return r } catch (t: Throwable) { gpuError = "GPU: " + why(t); drop() }
+        }
+        if (engine == null) { engine = load(path, Backend.CPU()); onGpu = false }
+        return say(system, said)
     }
+
+    private fun why(t: Throwable) = (t.message ?: t.javaClass.simpleName).take(250)
+
+    private fun load(path: String, on: Backend) =
+        Engine(EngineConfig(modelPath = path, backend = on, maxNumTokens = 1536, cacheDir = cacheDir.path)).also { it.initialize() }
+
+    private fun say(system: String, said: String) = engine!!.createConversation(ConversationConfig(systemInstruction = Contents.of(system),
+        samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0), maxOutputToken = 80)).use { it.sendMessage(said).toString() }
+
+    private fun drop() { try { engine?.close() } catch (_: Throwable) { }; engine = null; onGpu = false }
 
     override fun onDestroy() {
         super.onDestroy()
