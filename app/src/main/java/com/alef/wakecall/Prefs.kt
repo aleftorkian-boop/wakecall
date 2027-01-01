@@ -188,6 +188,12 @@ object Prefs {
         o.put(committee.uppercase(), hours)
         p(c).edit().putString("absenceLimits", o.toString()).apply()
     }
+    /** Committees whose exam is over, with the time it ended. Kept here because old timetable lines are deleted after three weeks. */
+    fun closedCommittees(c: Context): Map<String, Long> = try {
+        val o = JSONObject(p(c).getString("closedCommittees", "{}")); o.keys().asSequence().associateWith { o.getLong(it) }
+    } catch (_: Exception) { emptyMap() }
+    fun closeCommittee(c: Context, committee: String, at: Long) =
+        p(c).edit().putString("closedCommittees", JSONObject(closedCommittees(c) + (committee.uppercase() to at)).toString()).apply()
     /** Replace a committee's recorded absences with one total (idempotent). */
     fun setAbsenceTotal(c: Context, committee: String, hours: Double, note: String) {
         val a = absences(c); val out = JSONArray()

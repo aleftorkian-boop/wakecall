@@ -160,6 +160,36 @@ object Logic {
     fun ringsDirectly(why: String) = why.startsWith("You asked: ") || isWake(why) ||
         why.contains(AFTER_TEXT.trim()) || why.contains("(retry)") || why.contains("follow-up")
 
+    private val WAKE_NAMED = Regex("""(?:wake[- ]?up(?:\s+(?:call|time))?:?(?:\s+(?:is|was))?\s+(?:moved|changed|set|shifted)\s+to|wake[- ]?up(?:\s+call)?(?:\s+(?:at|to))?|wake\s+(?:me|him|alef)(?:\s+up)?(?:\s+at)?)\s+""" +
+        """([01]?\d|2[0-3])[:.]([0-5]\d)(?=\s*(?:$|[().,;]|today|tomorrow|daily|every))""", RegexOption.IGNORE_CASE)
+
+    /**
+     * "Wake-up: moved to 12:30" booked for 08:08 is a slip of the manager: the wake time in its own words wins.
+     * Returns the minute of the day it should ring, or null when the booking is fine. "Wake-up: exam at 09:30" is left alone:
+     * that is the time of the exam, not of the wake-up.
+     */
+    fun wakeTimeFix(why: String, bookedMin: Int): Int? {
+        if (!isWake(why)) return null
+        val named = WAKE_NAMED.findAll(why).map { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }.toSet().singleOrNull() ?: return null
+        val diff = kotlin.math.abs(named - bookedMin).let { minOf(it, 24 * 60 - it) }
+        return if (diff > 5) named else null
+    }
+
+    // ---------- finished committees ----------
+
+    /** When this committee's exam ended, or null if it hasn't. exams: end time and title of every exam in the timetable. */
+    fun committeeEnded(committee: String, now: Long, exams: List<Pair<Long, String>>): Long? =
+        if (committee.isBlank()) null else ofCommittee(committee, exams).filter { it < now }.maxOrNull()
+
+    /** Another exam of the same committee is still ahead, so it is running (again). */
+    fun committeeRunning(committee: String, now: Long, exams: List<Pair<Long, String>>) = committee.isNotBlank() && ofCommittee(committee, exams).any { it >= now }
+
+    private fun ofCommittee(committee: String, exams: List<Pair<Long, String>>) =
+        exams.filter { it.second.contains("committee exam", ignoreCase = true) && it.second.contains(committee, ignoreCase = true) }.map { it.first }
+
+    /** Does this absence still count? Not once its committee is over; if the same code runs again, only what came after. */
+    fun absenceCounts(at: Long, closedAt: Long?, running: Boolean) = closedAt == null || (running && at > closedAt)
+
     fun cleanReason(why: String): String {
         var s = why.trim()
         val marks = listOf("You asked:", "Auto:", AFTER_TEXT.trim(), "(retry)")

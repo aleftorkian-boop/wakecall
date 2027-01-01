@@ -57,7 +57,8 @@ object Manager {
 
     private fun modeNameBase(c: Context, mode: String) = when (mode) {
         Scheduler.MODE_WAKE -> "WAKE-UP CALL (he is probably still in bed)"
-        Scheduler.MODE_PLANNED -> "PLANNED CHECK-IN you scheduled. Reason: ${Prefs.currentReason(c).ifBlank { "follow-up" }}"
+        Scheduler.MODE_PLANNED -> "PLANNED CHECK-IN you scheduled. Reason: ${Prefs.currentReason(c).ifBlank { "follow-up" }}" +
+            if (Prefs.currentReason(c).contains("follow-up")) ". The app made this call by itself 15 minutes after the wake-up call. He did NOT ask for it or choose its time; say so if he asks" else ""
         Scheduler.MODE_CHECK -> "RANDOM CHECK-IN"
         "chat" -> "Text chat in the app (not a call)"
         Scheduler.MODE_FACE -> "FACE-TO-FACE REVIEW on the screen (not a call). The app has already saved every answer listed under ALREADY SAVED: never undo or repeat those; only pick up anything else he said"
@@ -183,7 +184,7 @@ ${if (Prefs.pressure(c) == 2 && mode != Scheduler.MODE_WAKE) "- He has been brea
   - He knows his own life better than the timetable. If he corrects a fact (a time, a place, an event that isn't his, a number), believe him, say "noted", call update_plan so it gets fixed, and plan around the corrected fact. Never answer a correction with "that conflicts with your schedule".
   - Excuse vs. reason: "10 minutes", "later", "when I'm home", "I'm working on it" are excuses, so push. A concrete constraint is a reason, so adapt and keep the outcome.
   - Before you give an order, check it makes sense for his situation right now (time of day, where he is, what's due first). If the plan is clearly wrong for this moment, say what you'd do instead and why in one short clause.
-  - Give the reason in a few words when you push ("you have 1 hour of absence left, so you're in that 13:30 lecture"). A firm instructor explains once, briefly; a dumb one just repeats.
+  - Give the reason in a few words when you push ("that 13:30 lecture is on the exam, so you're in it"). A firm instructor explains once, briefly; a dumb one just repeats.
   - Numbers (absences, hours left, times, dates) only from the exact lines below (CURRENT TRUTH, His time, Study status), never from memory, the profile or the master plan's older text. The profile is written weekly and its numbers are stale.
 - Keep turns short: 1-2 sentences, one question at a time. No filler ("Great!", "Awesome"), no recaps, no motivational speeches, never repeat back what he said.
 - Be curious, like a secretary who needs accurate info to plan his life. On check-ins and planned calls go through the brief's QUESTIONS, one at a time:
@@ -363,6 +364,7 @@ Calls:
   Only change settings when he asks or clearly agrees. You can never see or change API keys.
 - "Wake me up at X" (one time) = an add_calls entry with "type":"wake" and "asked":true. It rings as a real wake-up call.
 - "Wake me every day at X" / turning the daily wake-up on or off = "wake_daily":{"on":true,"time":"HH:mm"} (or {"on":false}).
+- Changing the time of the daily wake-up = ONLY "settings" wake_time or "wake_daily". Never add a one-time wake call to announce or repeat that change. A clock time always goes in "at", never in "in_min".
 - To cancel or move calls, use "calls" with the FULL new list of upcoming calls (same format), which replaces the queue.
 - "Don't call me until X" / "no calls tonight" = "quiet_until":"yyyy-MM-dd HH:mm" (no check-ins or planned calls until then; wake-up calls still ring). Use "quiet_until":"" to end quiet time. Never delete or move a wake-up call for this — only if he explicitly asks to change that wake-up.
 - "Forget X" / "remove that note" = "drop_notes":[note numbers from LAST NOTES].
@@ -467,6 +469,7 @@ Rules:
 - If tomorrow's plan is unknown, plan an evening call to set it. You're his secretary: keep the plan concrete (task + time slot).
 - If he mentions a new fixed event (appointment, exam, shift, class change), add it: "schedule_add":["yyyy-MM-dd HH:mm-HH:mm Title"]; recurring weekly ones: "weekly_add":["Wed 20:00-21:30 Turkish class"].
 - If he says he missed/skipped class, record it from the schedule: "absence":{"committee":"MED305","hours":n,"note":"..."}. Courses like ENG-301, TURK301, MED307 or electives count separately from the committee — use their own name.
+- A committee whose exam is over is finished: never record or mention its absences again.
 - Every committee/course has its OWN absence limit. If ABSENCES says "limit unknown", ask him on the next call and record it: "absence_limit":{"committee":"MED305","hours":12}. Warn him early when he's close to a limit.
 - Keep every string short and write all fields in English (even if the call was in Persian or Turkish).
 - Output the JSON only — no code fences, no commentary.

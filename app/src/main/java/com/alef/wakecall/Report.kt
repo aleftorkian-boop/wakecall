@@ -15,17 +15,24 @@ object Report {
     const val MARK = "WAKECALL-UPDATE"
     private val fmt get() = SimpleDateFormat("EEE d MMM, HH:mm", Locale.US)
 
+    /** First line = what counts now (the voice reads only that). Finished committees are listed below it, for the record. */
     fun absencesText(c: Context): String {
-        val a = Prefs.absences(c)
-        if (a.length() == 0) return "(none recorded)"
-        val by = linkedMapOf<String, Double>()
-        for (i in 0 until a.length()) { val o = a.getJSONObject(i); by[o.optString("committee")] = (by[o.optString("committee")] ?: 0.0) + o.optDouble("hours", 0.0) }
-        return by.entries.joinToString("; ") { e ->
+        val now = System.currentTimeMillis()
+        val exams = Schedule.examEnds(c)
+        val stored = Prefs.closedCommittees(c)
+        val all = Prefs.absences(c).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.filter { it.optDouble("hours", 0.0) != 0.0 }
+        val (open, closed) = all.partition { o ->
+            val k = o.optString("committee")
+            Logic.absenceCounts(o.optLong("t"), listOfNotNull(stored[k.uppercase()], Logic.committeeEnded(k, now, exams)).maxOrNull(), Logic.committeeRunning(k, now, exams))
+        }
+        fun sums(l: List<JSONObject>) = l.groupBy { it.optString("committee") }.mapValues { e -> e.value.sumOf { it.optDouble("hours", 0.0) } }
+        val first = if (open.isEmpty()) "(none recorded)" else sums(open).entries.joinToString("; ") { e ->
             val lim = Prefs.absenceLimit(c, e.key)
             if (lim == null) "${e.key}: ${"%.1f".format(e.value)} h (limit unknown — ask him)"
             else "${e.key}: ${"%.1f".format(e.value)} of ${"%.0f".format(lim)} h used, ${"%.1f".format(lim - e.value)} h left"
-        } +
-            "\n" + (0 until a.length()).joinToString("\n") { val o = a.getJSONObject(it); "- ${fmt.format(Date(o.optLong("t")))} ${o.optString("committee")} ${o.optDouble("hours")} h${o.optString("note").takeIf { n -> n.isNotBlank() }?.let { n -> ": $n" } ?: ""}" }
+        }
+        return first + open.joinToString("") { o -> "\n- ${fmt.format(Date(o.optLong("t")))} ${o.optString("committee")} ${o.optDouble("hours")} h${o.optString("note").takeIf { n -> n.isNotBlank() }?.let { n -> ": $n" } ?: ""}" } +
+            sums(closed).entries.joinToString("") { "\nFinished: ${it.key}, final count ${"%.1f".format(it.value)} h. Doesn't count any more." }
     }
 
     fun build(c: Context, sinceLast: Boolean = true, maxCalls: Int = 15): String {
@@ -225,16 +232,30 @@ object Report {
         (if (Prefs.quietUntil(c) > System.currentTimeMillis())
             "; QUIET (no check-ins/planned calls) until " + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(Prefs.quietUntil(c))) else "")
 
+    /** "Wake-up moved to 12:30" must not ring at 08:08. Never moved past the first fixed thing of that day. */
+    private fun wakeAt(c: Context, why: String, at: Long, now: Long): Long {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = at }
+        val fix = Logic.wakeTimeFix(why, cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)) ?: return at
+        cal.set(java.util.Calendar.HOUR_OF_DAY, fix / 60); cal.set(java.util.Calendar.MINUTE, fix % 60); cal.set(java.util.Calendar.SECOND, 0)
+        val t = cal.timeInMillis
+        if (t < now) return at
+        if (t > at && (0..3).any { d -> Schedule.blocks(c, d).any { it.end > it.start && it.start in at..t } }) return at
+        Prefs.addFixes(c, listOf(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).let { f -> f.format(Date(now)) + " moved a wake-up from " + f.format(Date(at)) + " to " + f.format(Date(t)) + " (the time he asked for)" }))
+        return t
+    }
+
     /** Calls given as {"in_min": n} or {"at": "yyyy-MM-dd HH:mm"}; "asked": true marks a call he requested. */
-    private fun readCalls(a: JSONArray, now: Long): List<Pair<Long, String>> {
+    private fun readCalls(c: Context, a: JSONArray, now: Long): List<Pair<Long, String>> {
         val parser = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
         return (0 until a.length()).mapNotNull { i ->
             val o = a.optJSONObject(i) ?: return@mapNotNull null
-            val at = if (o.has("in_min")) now + (o.optDouble("in_min", 0.0).coerceAtLeast(0.5) * 60_000).toLong()
-                else (try { parser.parse(o.optString("at"))?.time } catch (_: Exception) { null } ?: return@mapNotNull null)
+            // A clock time beats "minutes from now", which the manager can miscount.
+            var at = (try { parser.parse(o.optString("at"))?.time } catch (_: Exception) { null })
+                ?: if (o.has("in_min")) now + (o.optDouble("in_min", 0.0).coerceAtLeast(0.5) * 60_000).toLong() else return@mapNotNull null
             if (at < now) return@mapNotNull null
             var why = o.optString("why").take(80)
             if (o.optString("type") == "wake" && !Logic.isWake(why)) why = "Wake-up: $why"
+            if (!o.optBoolean("chat")) at = wakeAt(c, why, at, now)
             if (o.optBoolean("asked") && !why.startsWith(ASKED)) why = ASKED + why
             // Calls from Claude chat: the in-app planner may not drop them.
             else if (o.optBoolean("chat") && !isProtected(why)) why = AUTO + why
@@ -298,7 +319,7 @@ object Report {
         }
         if (j.has("plan")) Prefs.setPlan(c, j.optString("plan"))
         j.optJSONArray("calls")?.let { a ->
-            Prefs.setPlannedCalls(c, readCalls(a, t))
+            Prefs.setPlannedCalls(c, readCalls(c, a, t))
             Scheduler.schedulePlanned(c)
         }
         j.optJSONObject("wake_daily")?.let { w ->
@@ -310,7 +331,7 @@ object Report {
             Scheduler.scheduleWake(c)
         }
         j.optJSONArray("add_calls")?.let { a ->
-            Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + readCalls(a, t))
+            Prefs.setPlannedCalls(c, Prefs.plannedCalls(c) + readCalls(c, a, t))
             Scheduler.schedulePlanned(c)
         }
         j.optString("ask").takeIf { it.isNotBlank() }?.let { Prefs.setChatQuestion(c, it) }

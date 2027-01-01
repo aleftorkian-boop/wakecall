@@ -76,6 +76,12 @@ object Mind {
                 Prefs.setResp(c, Prefs.respList(c).filter { it !in gone })
                 Prefs.setChanges(c, log)
             }
+            // A committee whose exam is over is closed for good: its absences never come up again.
+            val exams = Schedule.examEnds(c)
+            Prefs.absences(c).let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("committee") } }.distinct().forEach { k ->
+                val end = Logic.committeeEnded(k, now, exams) ?: return@forEach
+                if ((Prefs.closedCommittees(c)[k.uppercase()] ?: 0L) < end) { Prefs.closeCommittee(c, k, end); fixed.add("closed $k: its exam is over, absences no longer count") }
+            }
             // The same task twice.
             val tasks = objs(arr(Prefs.tasks(c)))
             val uniq = tasks.distinctBy { it.optString("task").trim().lowercase() + it.optString("status") }
@@ -331,10 +337,13 @@ You are Athena, Alef's phone assistant, reviewing YOUR OWN week honestly. The qu
         val now = System.currentTimeMillis()
         if (minOf(now) !in 4 * 60 until 12 * 60) return "" // mornings only, not an evening nap
         val today = day.format(Date(now))
+        val classes = Schedule.blocks(c, 0).filter { it.end > now && COMMITTEE.containsMatchIn(it.title) && !NOT_COMMITTEE.containsMatchIn(it.title) }
         val abs = Report.absencesText(c).lines().first()
         val ls = Study.lectures(c)
         val exam = Study.nextExam(c)
         val days = exam?.let { ((it.first - now) / 86_400_000L).toInt() }
+        // A free day between committees: nothing is at stake, so there is nothing to push with.
+        if (classes.isEmpty() && ls.none { it.status == "missed" || it.status == "attended" }) return ""
         val facts = mutableListOf<Pair<String, String>>()
         if (abs.contains("used")) facts.add("absences" to "Absences so far: $abs.")
         ls.count { it.status == "missed" }.takeIf { it > 0 }?.let { n -> facts.add("missed" to "He missed $n lectures of this committee and hasn't caught up on them.") }
@@ -350,7 +359,6 @@ You are Athena, Alef's phone assistant, reviewing YOUR OWN week honestly. The qu
             else facts[(facts.indexOfFirst { it.first == last.getOrNull(1) } + 1) % facts.size]
         Prefs.setGuiltLast(c, "$today|${pick.first}")
 
-        val classes = Schedule.blocks(c, 0).filter { it.end > now && COMMITTEE.containsMatchIn(it.title) && !NOT_COMMITTEE.containsMatchIn(it.title) }
         val hours = classes.sumOf { it.end - it.start } / 3_600_000.0
         val leftH = Regex("""(-?[\d.,]+) h left""").find(abs)?.groupValues?.get(1)?.replace(",", ".")?.toDoubleOrNull()
         val cost = when {

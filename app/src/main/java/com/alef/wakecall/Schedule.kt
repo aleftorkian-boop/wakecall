@@ -44,6 +44,14 @@ object Schedule {
     fun datedLines(c: Context) = Prefs.scheduleText(c).lines().map { it.trim() }.filter { datedRe.matches(it) }
     fun weeklyLines(c: Context) = Prefs.weeklyText(c).lines().map { it.trim() }.filter { weeklyRe.matches(it) }
 
+    private fun endOf(line: String): Long? = datedRe.find(line)?.let { m ->
+        try { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse("${m.groupValues[1]} ${m.groupValues[3]}")?.time } catch (_: Exception) { null }
+    }
+
+    /** End time and title of every exam in the timetable, past ones too. */
+    fun examEnds(c: Context): List<Pair<Long, String>> = datedLines(c).filter { it.contains("exam", ignoreCase = true) }
+        .mapNotNull { l -> endOf(l)?.let { it to datedRe.find(l)!!.groupValues[4] } }
+
     /** All busy blocks on the day `offset` days from today, sorted. */
     fun blocks(c: Context, offset: Int): List<Block> {
         val day = dayCal(offset)
@@ -153,7 +161,8 @@ object Schedule {
         sb.append("TOMORROW FREE: ${freeSlots(c, 1).joinToString(", ") { slotText(it) }.ifBlank { "none" }}\n")
         sb.append("NEXT DAYS:\n")
         for (o in 2..13) sb.append("- ${dayText(c, o, false)}\n")
-        val exams = datedLines(c).filter { it.contains("exam", ignoreCase = true) }.take(6)
+        val now = System.currentTimeMillis()
+        val exams = datedLines(c).filter { it.contains("exam", ignoreCase = true) && (endOf(it) ?: Long.MAX_VALUE) > now }.take(6)
         if (exams.isNotEmpty()) sb.append("EXAMS AHEAD: ${exams.joinToString("; ")}\n")
         return sb.toString().trim()
     }
